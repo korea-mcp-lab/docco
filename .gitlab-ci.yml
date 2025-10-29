@@ -3,14 +3,16 @@ stages:
   - deploy
 
 variables:
-  IMAGE_NAME: docco-be-app
-  CONTAINER_NAME: docco-be-container
+  IMAGE_NAME: docco-app
+  CONTAINER_NAME: docco-container
 
 build:
   stage: build
   image: docker:28.5.1
   services:
     - docker:dind
+  tags:
+    - docker
   script:
     - docker build -t $IMAGE_NAME .
     - docker save $IMAGE_NAME > image.tar
@@ -20,6 +22,8 @@ build:
 
 deploy:
   stage: deploy
+  tags:
+    - docker
   script:
     - docker stop $CONTAINER_NAME || true
     - docker rm $CONTAINER_NAME || true
