@@ -1,0 +1,38 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  IMAGE_NAME: movekim/docco
+  DOCKER_TLS_CERTDIR: ""
+
+# 1️빌드 및 Docker Hub 푸시
+build:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - echo "$DOCKERHUB_PASSWORD" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+    - docker build -t $IMAGE_NAME:${CI_COMMIT_SHA} .
+    - docker push $IMAGE_NAME:${CI_COMMIT_SHA}
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+
+# EC2 서버 배포 (SSH 키 base64 디코딩)
+deploy:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client bash coreutils
+  script:
+    - mkdir -p ~/.ssh
+    - echo "$EC2_SSH_KEY_BASE64" | base64 -d > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh -o StrictHostKeyChecking=no ubuntu@$EC2_HOST "
+        cd ~/app &&
+        TAG=${CI_COMMIT_SHA} docker compose pull &&
+        TAG=${CI_COMMIT_SHA} docker compose up -d --force-recreate
+      "
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
