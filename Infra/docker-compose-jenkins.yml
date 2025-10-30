@@ -1,0 +1,19 @@
+services:
+  jenkins:
+    image: jenkins/jenkins:lts-jdk21
+    container_name: "docco-jenkins"
+    user: root
+    restart: always
+    ports:
+      - "9090:8080"
+    volumes:
+      - /home/ubuntu/jenkins-data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - my_network
+    environment:
+      - TZ=Asia/Seoul
+
+networks:
+  my_network:
+    driver: bridge

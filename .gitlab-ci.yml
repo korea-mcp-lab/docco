@@ -1,0 +1,35 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  IMAGE_NAME: docco-app
+  CONTAINER_NAME: docco-be-app
+
+build:
+  stage: build
+  image: docker:28.5.1
+  tags:
+    - docker
+  script:
+    - cd BE           
+    - docker build -t $IMAGE_NAME .
+    - docker save $IMAGE_NAME > ../image.tar
+  artifacts:
+    paths:
+      - image.tar   
+
+deploy:
+  stage: deploy
+  tags:
+    - docker
+  dependencies:
+    - build
+  image: docker:28.5.1
+  services: []
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  script:
+    - docker rm -f $CONTAINER_NAME || true   # 이미 존재하면 제거, 없으면 무시
+    - docker load < image.tar
+    - docker run -d --name $CONTAINER_NAME -p 8001:8000 $IMAGE_NAME
