@@ -25,7 +25,12 @@ deploy:
     - docker
   dependencies:
     - build
+  image: docker:28.5.1
+  services: []
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
   script:
+    # 이미 8000 포트를 사용하는 컨테이너가 있으면 제거
     - EXISTING=$(docker ps --filter "publish=8000" --format "{{.Names}}")
     - if [ -n "$EXISTING" ]; then docker stop $EXISTING && docker rm $EXISTING; fi
     - docker load < BE/image.tar
