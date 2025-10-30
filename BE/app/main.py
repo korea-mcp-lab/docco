@@ -1,0 +1,11 @@
+from fastapi import FastAPI
+from api.v1.endpoints import auths
+
+
+app = FastAPI()
+app.include_router(auths.router, prefix="/auths")
+
+
+@app.get("/")
+def greeting():
+    return {"Hello" : "DocCo"}
