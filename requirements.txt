@@ -15,3 +15,5 @@ fastapi>=0.101.1
 jira>=3.3.1
 requests>=2.31.0
 streamlit>=1.44.1
+notion-client
+pygithub
