@@ -12,20 +12,21 @@ build:
   tags:
     - docker
   script:
-    - cd BE           # 홈 디렉토리 기준 fastapi 디렉토리로 이동
+    - cd BE           
     - docker build -t $IMAGE_NAME .
     - docker save $IMAGE_NAME > image.tar
   artifacts:
     paths:
-      - fastapi/image.tar   # artifacts 경로도 fastapi 하위로
-
+      - BE/image.tar   
 
 deploy:
   stage: deploy
   tags:
     - docker
+  dependencies:
+    - build   # build stage artifacts 가져오기
   script:
     - docker stop $CONTAINER_NAME || true
     - docker rm $CONTAINER_NAME || true
-    - docker load < image.tar
+    - docker load < BE/image.tar    # 경로 수정
     - docker run -d --name $CONTAINER_NAME -p 8000:8000 $IMAGE_NAME
