@@ -9,8 +9,6 @@ variables:
 build:
   stage: build
   image: docker:28.5.1
-  services:
-    - docker:dind
   tags:
     - docker
   script:
