@@ -32,4 +32,4 @@ deploy:
   script:
     - docker rm -f $CONTAINER_NAME || true   # 이미 존재하면 제거, 없으면 무시
     - docker load < BE/image.tar
-    - docker run -d --name $CONTAINER_NAME -p 8000:8000 $IMAGE_NAME
+    - docker run -d --name $CONTAINER_NAME -p 8001:8000 $IMAGE_NAME
