@@ -14,10 +14,10 @@ build:
   script:
     - cd BE           
     - docker build -t $IMAGE_NAME .
-    - docker save $IMAGE_NAME > image.tar
+    - docker save $IMAGE_NAME > ../image.tar
   artifacts:
     paths:
-      - BE/image.tar   
+      - image.tar   
 
 deploy:
   stage: deploy
@@ -31,5 +31,5 @@ deploy:
     DOCKER_HOST: unix:///var/run/docker.sock
   script:
     - docker rm -f $CONTAINER_NAME || true   # 이미 존재하면 제거, 없으면 무시
-    - docker load < BE/image.tar
+    - docker load < image.tar
     - docker run -d --name $CONTAINER_NAME -p 8001:8000 $IMAGE_NAME
