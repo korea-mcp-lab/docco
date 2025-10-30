@@ -1,0 +1,10 @@
+version: '3.9'
+services:
+  web:
+    image: movekim/docco:latest
+    container_name: fastapi_app
+    restart: always
+    env_file: .env
+    ports:
+      - "8000:8000"
+
