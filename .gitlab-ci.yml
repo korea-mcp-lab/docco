@@ -4,7 +4,7 @@ stages:
 
 variables:
   IMAGE_NAME: docco-app
-  CONTAINER_NAME: docco-container
+  CONTAINER_NAME: docco-be-app
 
 build:
   stage: build
