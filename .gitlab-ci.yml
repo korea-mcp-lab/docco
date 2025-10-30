@@ -30,8 +30,6 @@ deploy:
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
   script:
-    # 이미 8000 포트를 사용하는 컨테이너가 있으면 제거
-    - EXISTING=$(docker ps --filter "publish=8000" --format "{{.Names}}")
-    - if [ -n "$EXISTING" ]; then docker stop $EXISTING && docker rm $EXISTING; fi
+    - docker rm -f $CONTAINER_NAME || true   # 이미 존재하면 제거, 없으면 무시
     - docker load < BE/image.tar
     - docker run -d --name $CONTAINER_NAME -p 8000:8000 $IMAGE_NAME
