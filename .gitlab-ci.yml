@@ -24,9 +24,9 @@ deploy:
   tags:
     - docker
   dependencies:
-    - build   # build stage artifacts 가져오기
+    - build
   script:
-    - docker stop $CONTAINER_NAME || true
-    - docker rm $CONTAINER_NAME || true
-    - docker load < BE/image.tar    # 경로 수정
+    - EXISTING=$(docker ps --filter "publish=8000" --format "{{.Names}}")
+    - if [ -n "$EXISTING" ]; then docker stop $EXISTING && docker rm $EXISTING; fi
+    - docker load < BE/image.tar
     - docker run -d --name $CONTAINER_NAME -p 8000:8000 $IMAGE_NAME
