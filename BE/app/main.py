@@ -1,11 +1,13 @@
 from fastapi import FastAPI
-from api.v1.endpoints import auths
+from .db.session import db_engine  
+from .db.base import Base
 
+def create_tables():
+    Base.metadata.create_all(bind=db_engine)
+    
+def get_application():
+    app = FastAPI()
+    create_tables()
+    return app
 
-app = FastAPI()
-app.include_router(auths.router, prefix="/auths")
-
-
-@app.get("/")
-def greeting():
-    return {"Hello" : "DocCo"}
+app = get_application()
