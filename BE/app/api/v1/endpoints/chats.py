@@ -15,7 +15,6 @@ from app.schemas.utils import SuccessResponse
 router = APIRouter()
 TAGS = ["Chat"]
 
-
 @router.post(
     "/", 
     response_model=SuccessResponse[ChatRoomRead],
