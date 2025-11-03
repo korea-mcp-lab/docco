@@ -2,34 +2,70 @@ stages:
   - build
   - deploy
 
-variables:
-  IMAGE_NAME: docco-app
-  CONTAINER_NAME: docco-be-app
-
-build:
+##############################
+# 📦 백엔드 파이프라인 (Docker Executor)
+##############################
+backend-build:
   stage: build
   image: docker:28.5.1
   tags:
-    - docker
+    - docker        # 백엔드용 Runner
+  rules:
+    - changes:
+        - BE/**/*
   script:
-    - cd BE           
-    - docker build -t $IMAGE_NAME .
-    - docker save $IMAGE_NAME > ../image.tar
+    - cd BE
+    - docker build -t docco-be-app .
+    - docker save docco-be-app > ../image.tar
   artifacts:
     paths:
-      - image.tar   
+      - image.tar
 
-deploy:
+backend-deploy:
   stage: deploy
+  image: docker:28.5.1
   tags:
     - docker
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'   # dev 브랜치일 때만
+      changes:
+        - BE/**/*
   dependencies:
-    - build
-  image: docker:28.5.1
-  services: []
+    - backend-build
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
+    CONTAINER_NAME: docco-be-app
+    IMAGE_NAME: docco-be-app
   script:
-    - docker rm -f $CONTAINER_NAME || true   # 이미 존재하면 제거, 없으면 무시
+    - docker rm -f $CONTAINER_NAME || true
     - docker load < image.tar
     - docker run -d --name $CONTAINER_NAME -p 8001:8000 $IMAGE_NAME
+
+##############################
+# 🎨 프론트엔드 파이프라인 (EC2 shell executor)
+##############################
+frontend-build:
+  stage: build
+  image: node:20
+  tags:
+    - front         # EC2 shell Runner
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'   # dev 브랜치일 때만
+      changes:
+        - FE/**/*
+  script:
+    - cd FE/docco
+    - npm install
+    - npm run build
+    - rm -rf /home/ubuntu/frontend_build/*   # 기존 파일 삭제
+    - cp -r dist/* /home/ubuntu/frontend_build/
+
+frontend-deploy:
+  stage: deploy
+  tags:
+    - front
+  rules:
+    - changes:
+        - FE/**/*
+  script:
+    - echo "프론트엔드 배포 완료"
