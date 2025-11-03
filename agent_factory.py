@@ -55,18 +55,17 @@ async def create_dynamic_agent(
     cp = checkpointer or MemorySaver()
     
     # ✅ Agent 생성 시 명시적 설정
+    # ✅ Agent 생성 시 recursion_limit 증가
     agent = create_agent(
         model=model,
         tools=tools,
         system_prompt=system_prompt,
         checkpointer=cp,
-        # interrupt_before=None,  # 중단 없이 끝까지 실행
-        # interrupt_after=None,
     )
 
     routing_info = {
         "context": context,
-        "contexts": contexts,  # 전체 컨텍스트 리스트
+        "contexts": contexts,
         "servers": connected_servers,
         "error": error_msg
     }
@@ -96,7 +95,11 @@ async def run_dynamic_agent(
         print(f"📍 라우팅: {routing_info}\n")
 
         inputs = {"messages": [{"role": "user", "content": user_input}]}
-        config = {"configurable": {"thread_id": thread_id or "default"}}
+        # ✅ recursion_limit 설정 추가
+        config = {
+            "configurable": {"thread_id": thread_id or "default"},
+            "recursion_limit": 50  # 25 → 50으로 증가
+        }
         
         async for chunk in agent.astream(inputs, config=config, stream_mode="updates"):
             print(f"[CHUNK] {chunk}")

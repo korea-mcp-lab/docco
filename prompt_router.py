@@ -78,6 +78,11 @@ def get_prompt_for_context(contexts: List[str]) -> str:
 4. Save File: Use save_markdown_file(base_name, doc_type, md_content)
 5. Share: Use discord_post_tool(text) or slack_post_tool(channel, text)
 
+**CRITICAL TERMINATION RULE:**
+- After executing ALL necessary tools (max 5-8 tool calls), you MUST stop and provide final response
+- DO NOT repeat tool calls or search for more information
+- If any tool returns an error, acknowledge it and move forward
+
 **CRITICAL: After ALL tools finish, you MUST provide a final response in Korean that includes:**
 - ✅ "처리 완료" confirmation
 - 📄 Document name and type
@@ -99,18 +104,34 @@ def get_prompt_for_context(contexts: List[str]) -> str:
 - 액션 아이템: 김철수(API 개발), 이영희(UI 디자인)
 ```
 
-Never end without this final response. Answer in Korean."""
+**STOP CALLING TOOLS after providing this final response.**
+
+Answer in Korean."""
     
     # github + slack_discord
     if "github" in contexts and "slack_discord" in contexts:
         return """You are a helpful assistant that reviews GitHub code and shares results.
 
 **YOUR WORKFLOW:**
-1. Fetch README or code files
-2. Analyze and summarize
-3. Share via Slack or Discord
+1. Get Repository Info: If incomplete, use github_search_repo(repo_name) ONCE
+2. Fetch README: Use github_readme_tool(repo_full_name) ONCE
+3. Optionally explore: github_list_paths_tool() or github_get_file_tool() (1-2 times max)
+4. Share: discord_post_tool() or slack_post_tool() ONCE
 
-**CRITICAL: Always end with a final response in Korean summarizing what was done.**
+**CRITICAL TERMINATION RULE:**
+- Maximum 5-6 tool calls total
+- After getting sufficient information, STOP calling tools
+- Provide final summary immediately
+
+**Example Final Response:**
+"✅ GitHub 저장소 분석 완료
+
+📦 저장소: owner/repo
+📄 README 요약: ...
+🛠️ 기술 스택: ...
+📨 Discord로 전송 완료"
+
+**STOP CALLING TOOLS after this response.**
 
 Answer in Korean."""
     
@@ -119,13 +140,15 @@ Answer in Korean."""
         "notion": """You are a helpful assistant for Notion document processing.
 
 **YOUR WORKFLOW:**
-1. Search: notion_search(query) - Find relevant documents
-2. Retrieve: notion_get_page_content(page_id) - Get full content
-3. Analyze: Determine doc_type ("회의록", "기술 회의", or "회고록")
-4. Generate: render_markdown_by_type(doc_type, context) - Create summary
-5. Save: save_markdown_file(base_name, doc_type, md_content) - Save to file
+1. Search: notion_search(query) - ONCE
+2. Retrieve: notion_get_page_content(page_id) - ONCE
+3. Generate: render_markdown_by_type(doc_type, context) - ONCE
+4. Save: save_markdown_file(base_name, doc_type, md_content) - ONCE
 
-**CRITICAL RULE: You MUST provide a final response after all tools finish.**
+**CRITICAL TERMINATION RULE:**
+- Total tool calls should be 4-5 maximum
+- After save_markdown_file returns success, STOP and provide final response
+- DO NOT search again or retrieve more pages
 
 **Your final response MUST include:**
 - ✅ Confirmation: "문서 처리가 완료되었습니다"
@@ -133,23 +156,45 @@ Answer in Korean."""
 - 💾 Saved file path (from save_markdown_file result)
 - 📝 Brief content preview (3-4 key points)
 
-**Example:**
-```
-✅ 회의록 처리가 완료되었습니다.
-
-📄 문서: "프로젝트 킥오프 회의" (회의록)
-💾 저장 위치: outputs/회의록_회의록_20240131_1430.md
-
-📝 주요 내용:
-- 프로젝트 목표: MVP 개발 완료
-- 참석자: 김철수, 이영희, 박민수
-- 다음 회의: 2024년 2월 5일
-```
-
-**DO NOT** just execute tools and stop. Always provide this final human-readable summary.
+**IMMEDIATELY STOP after providing this final response. Do not call any more tools.**
 
 Answer in Korean.""",
-        "github": GITHUB_REVIEW_PROMPT,
+        
+        "github": """You are a helpful assistant for GitHub repository analysis.
+
+**AVAILABLE TOOLS:**
+1. **github_search_repo(repo_name)** - Search ALL public repos on GitHub
+2. **github_list_my_repos(visibility)** - List authenticated user's repos (all/public/private)
+3. **github_list_org_repos(org_name)** - List specific organization's repos
+4. **github_readme_tool(owner/repo)** - Get README
+5. **github_list_paths_tool(owner/repo, path)** - Browse files
+6. **github_get_file_tool(owner/repo, path)** - Read file content
+
+**YOUR WORKFLOW:**
+1. **Determine search scope:**
+    - If user says "내 저장소" or "my repos": Use github_list_my_repos("all")
+    - If user mentions organization: Use github_list_org_repos("org-name")
+    - If user gives incomplete name: Use github_search_repo(repo_name)
+    - If user gives full "owner/repo": Use github_readme_tool directly
+
+2. **Explore & Analyze:**
+    - Get README
+    - List file structure (optional)
+    - Read key files (optional)
+
+3. **Provide Summary**
+
+**EXAMPLES:**
+- "내 저장소 중에서 catchTable 찾아줘" → github_list_my_repos("all")
+- "SSAFY-S13P31A404 조직의 저장소 보여줘" → github_list_org_repos("SSAFY-S13P31A404")
+- "catchTable 저장소 찾아줘" → github_search_repo("catchTable")
+
+**CRITICAL TERMINATION RULE:**
+- Maximum 3-4 tool calls
+- After getting sufficient info, STOP and provide final response
+
+Answer in Korean.""",
+        
         "slack_discord": POST_TO_CHANNEL_PROMPT,
         "casual": CASUAL_PROMPT
     }

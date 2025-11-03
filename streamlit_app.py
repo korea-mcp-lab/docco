@@ -31,6 +31,25 @@ st.markdown("에이전트의 사고 과정과 최종 답변을 분리된 카드�
 with st.sidebar:
     st.header("🔌 도구 상태")
     st.caption("FastMCP 도구를 in-process로 사용합니다. 별도 서버 실행 불필요합니다.")
+    
+    st.divider()
+    st.header("💡 사용 팁")
+    st.markdown("""
+**GitHub 저장소 분석:**
+- ✅ **내 저장소 조회**: `내 저장소 목록 보여줘`
+- ✅ **조직 저장소**: `SSAFY-S13P31A404 조직 저장소 보여줘`
+- ✅ **공개 검색**: `catchTable 레포지토리 검색`
+- ✅ **직접 분석**: `owner/repo README 요약해줘`
+
+**Notion 문서 처리:**
+- ✅ `회의록 검색해서 요약하고 디스코드로 전송`
+- ✅ `최근 회의록 정리해줘`
+
+**참고:**
+- `github_list_my_repos`: GITHUB_API_TOKEN 계정의 저장소 (private 포함)
+- `github_list_org_repos`: 특정 조직의 저장소 (권한 있는 경우 private 포함)
+- `github_search_repo`: 전체 GitHub 공개 저장소 검색
+    """)
 
 # 세션 상태 초기화 (메시지 / 메모리 / 스레드)
 if "messages" not in st.session_state:
@@ -109,15 +128,30 @@ async def run_agent_and_display(message_history, last_user_input: str):
                 })
         
         inputs = {"messages": history_dicts}
-        config = {"configurable": {"thread_id": st.session_state.thread_id}}
+        # ✅ recursion_limit 추가
+        config = {
+            "configurable": {"thread_id": st.session_state.thread_id},
+            "recursion_limit": 50  # 기본 25 → 50으로 증가
+        }
 
         # ✅ graph.stream 사용
+        tool_call_count = 0  # 도구 호출 횟수 추적
+        max_tool_calls = 40  # 최대 도구 호출 제한
+        
         async for chunk in agent.astream(inputs, config=config, stream_mode="updates"):
             # agent 노드의 출력 처리
             if "agent" in chunk:
                 messages = chunk["agent"].get("messages", [])
                 for msg in messages:
                     if hasattr(msg, "tool_calls") and msg.tool_calls:
+                        tool_call_count += len(msg.tool_calls)
+                        
+                        # ✅ 도구 호출 횟수 제한
+                        if tool_call_count > max_tool_calls:
+                            st.warning(f"⚠️ 도구 호출이 {max_tool_calls}회를 초과했습니다. 작업을 중단합니다.")
+                            final_answer = f"⚠️ 도구 호출이 너무 많아 작업을 중단했습니다.\n\n지금까지 실행된 도구: {tool_call_count}회\n\n현재까지의 결과를 확인해주세요."
+                            break
+                        
                         for tool_call in msg.tool_calls:
                             thought_process_md += (
                                 f"**🤔 생각:** `{tool_call['name']}` 도구가 필요합니다.\n\n"
@@ -163,6 +197,41 @@ async def run_agent_and_display(message_history, last_user_input: str):
         if not final_answer or final_answer.strip() == "":
             # Agent가 최종 응답을 생성하지 못한 경우, 도구 결과를 기반으로 자동 생성
             final_answer = "✅ 작업이 완료되었습니다.\n\n"
+            
+            # GitHub 검색 결과
+            if "github_search_repo" in tool_results:
+                try:
+                    import json
+                    search_data = json.loads(tool_results["github_search_repo"]) if isinstance(tool_results["github_search_repo"], str) else tool_results["github_search_repo"]
+                    if isinstance(search_data, dict):
+                        if search_data.get("error"):
+                            final_answer += f"❌ **GitHub 검색 오류:** {search_data['error']}\n\n"
+                        elif search_data.get("results"):
+                            results = search_data["results"]
+                            final_answer += f"🔍 **검색된 저장소:** {len(results)}개\n\n"
+                            for r in results[:3]:
+                                final_answer += f"   - **{r['full_name']}** ⭐ {r['stars']}\n"
+                                final_answer += f"     {r.get('description', '설명 없음')}\n"
+                                final_answer += f"     URL: {r['url']}\n\n"
+                            final_answer += "위 저장소 중 하나를 선택하여 다시 요청해주세요.\n\n"
+                except:
+                    pass
+            
+            # GitHub README 결과
+            if "github_readme_tool" in tool_results:
+                try:
+                    import json
+                    readme_data = json.loads(tool_results["github_readme_tool"]) if isinstance(tool_results["github_readme_tool"], str) else tool_results["github_readme_tool"]
+                    if isinstance(readme_data, dict):
+                        if readme_data.get("error"):
+                            final_answer += f"❌ **GitHub README 오류:** {readme_data['error']}\n\n"
+                            final_answer += "💡 **해결 방법:** 저장소 이름을 'owner/repo' 형식으로 입력해주세요. 예: 'facebook/react'\n\n"
+                        else:
+                            repo = readme_data.get("repo", "알 수 없음")
+                            readme_preview = readme_data.get("readme", "")[:500]
+                            final_answer += f"📄 **README ({repo}):**\n```\n{readme_preview}...\n```\n\n"
+                except:
+                    pass
             
             # Notion 검색 결과
             if "notion_search" in tool_results:

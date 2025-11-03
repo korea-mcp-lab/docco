@@ -8,7 +8,14 @@ from langchain.chat_models.base import init_chat_model
 
 # ✅ FastMCP 서버의 구현 함수들을 임포트 (FunctionTool 아님)
 from notion_mcp_server import _search_notion_impl, _get_page_content_impl, _update_page_impl
-from github_mcp_server import _github_readme_impl, _github_list_paths_impl, _github_get_file_impl
+from github_mcp_server import (
+    _github_search_repo_impl, 
+    _github_list_my_repos_impl, 
+    _github_list_org_repos_impl,
+    _github_readme_impl, 
+    _github_list_paths_impl, 
+    _github_get_file_impl
+)
 from slack_mcp_server import _slack_post_message_impl
 from discord_mcp_server import _discord_post_message_impl
 
@@ -39,6 +46,34 @@ def notion_update_page(page_id: str, summary: str) -> dict:
     return _update_page_impl(page_id, summary)
 
 # --- GitHub ---
+@tool
+def github_search_repo(repo_name: str) -> dict:
+    """
+    저장소 이름으로 GitHub 전체에서 공개 저장소를 검색합니다.
+    """
+    print(f"--- GitHub 저장소 검색: {repo_name} ---")
+    return _github_search_repo_impl(repo_name)
+
+@tool
+def github_list_my_repos(visibility: str = "all") -> dict:
+    """
+    현재 인증된 사용자(GITHUB_API_TOKEN 소유자)의 저장소 목록을 반환합니다.
+    Args:
+        visibility: "all", "public", "private"
+    """
+    print(f"--- 내 저장소 목록 조회: {visibility} ---")
+    return _github_list_my_repos_impl(visibility)
+
+@tool
+def github_list_org_repos(org_name: str) -> dict:
+    """
+    특정 조직(organization)의 저장소 목록을 반환합니다.
+    Args:
+        org_name: 조직 이름 (예: "SSAFY-S13P31A404")
+    """
+    print(f"--- 조직 저장소 목록 조회: {org_name} ---")
+    return _github_list_org_repos_impl(org_name)
+
 @tool
 def github_readme_tool(repo_full_name: str) -> dict:
     """
@@ -191,7 +226,14 @@ def get_tools_for_context(context):
             render_markdown_by_type, save_markdown_file  # 문서 생성 도구 추가
         ]
     if context == "github":
-        return [github_readme_tool, github_list_paths_tool, github_get_file_tool]
+        return [
+            github_search_repo,
+            github_list_my_repos,  # 추가: 내 저장소 목록
+            github_list_org_repos,  # 추가: 조직 저장소 목록
+            github_readme_tool, 
+            github_list_paths_tool, 
+            github_get_file_tool
+        ]
     if context == "slack_discord":
         return [slack_post_tool, discord_post_tool]
     if context == "multi":
@@ -202,6 +244,7 @@ def get_tools_for_context(context):
 # 전체 도구 모음 (폴백 또는 통합 사용 시)
 all_tools = [
     notion_search, notion_get_page_content, notion_update_page,
+    github_search_repo, github_list_my_repos, github_list_org_repos,
     github_readme_tool, github_list_paths_tool, github_get_file_tool,
     slack_post_tool, discord_post_tool,
     render_markdown_by_type, save_markdown_file  # 문서 생성 도구 추가
