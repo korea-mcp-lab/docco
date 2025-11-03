@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.schemas.utils import ErrorResponse, ErrorDetail
+from app.schemas.response import ErrorResponse, ErrorDetail
 from app.core.error_codes import CommonErrorCode, AuthErrorCode
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError):

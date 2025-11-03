@@ -10,7 +10,7 @@ from app.crud import crud_chat
 from app.schemas.chatrooms import (
     ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
 )
-from app.schemas.utils import SuccessResponse
+from app.schemas.response import SuccessResponse
 
 router = APIRouter()
 TAGS = ["Chat"]
