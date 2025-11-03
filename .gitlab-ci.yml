@@ -57,7 +57,7 @@ frontend-build:
     - cd FE/docco
     - npm install
     - npm run build
-    - rm -rf /home/ubuntu/frontend_build/*
+    - sudo rm -rf /home/ubuntu/frontend_build/*
     - cp -r dist/* /home/ubuntu/frontend_build/
 
 frontend-deploy:
