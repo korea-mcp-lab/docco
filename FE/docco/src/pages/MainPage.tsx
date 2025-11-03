@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
-import DashboardOverview from '../components/dashboard/DashboardOverview';
-import DocumentView from '../components/dashboard/DocumentView';
-import ChatView from '../components/dashboard/ChatView';
+import DashboardOverview from '../components/main/DashboardOverview';
+import DocumentView from '../components/main/DocumentView';
+import ChatView from '../components/main/ChatView';
 
-export default function Dashboard() {
+export default function Main() {
   const [mode, setMode] = useState<'documents' | 'chat'>('documents');
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);

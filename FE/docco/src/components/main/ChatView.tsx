@@ -293,7 +293,7 @@ export default function ChatView({ selectedChatId }: ChatViewProps) {
           <Button
             onClick={handleSendMessage}
             disabled={!inputValue.trim() || isLoading}
-            className="self-end"
+            className="self-end mb-2"
           >
             <i className="ri-send-plane-line"></i>
           </Button>

@@ -12,12 +12,12 @@ interface HeaderProps {
   onLogout?: () => void;
 }
 
-export default function Header({ user, onProfileClick, onLogout }: HeaderProps) {
+export default function Header({ user }: HeaderProps) {
   const [showDropdown, setShowDropdown] = useState(false);
   const navigate = useNavigate();
 
   const handleLogoClick = () => {
-    navigate('/dashboard');
+    navigate('/main');
   }
 
   const handleProfileClick = () => {
@@ -31,7 +31,7 @@ export default function Header({ user, onProfileClick, onLogout }: HeaderProps) 
   };
 
   return (
-    <header className="bg-white border-b border-gray-200 px-6 py-4">
+    <header className="bg-white border-b border-gray-200 px-8 py-3">
       {/* 로고 영역 */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-2 cursor-pointer" onClick={handleLogoClick}>
@@ -42,11 +42,6 @@ export default function Header({ user, onProfileClick, onLogout }: HeaderProps) 
         </div>
         
         <div className="flex items-center space-x-4">
-          <Button variant="ghost" size="sm">
-            <i className="ri-notification-3-line mr-2"></i>
-            알림
-          </Button>
-          
           {user ? (
             <div className="relative">
               <button
@@ -59,7 +54,7 @@ export default function Header({ user, onProfileClick, onLogout }: HeaderProps) 
                   </span>
                 </div>
                 <span className="text-sm font-medium text-gray-700">{user.name}</span>
-                <i className="ri-arrow-down-s-line text-gray-400"></i>
+                <i className={`${showDropdown ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} text-gray-400`}></i>
               </button>
               
               {showDropdown && (
