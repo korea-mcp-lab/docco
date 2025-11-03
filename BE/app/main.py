@@ -10,8 +10,9 @@ def create_tables():
     Base.metadata.create_all(bind=db_engine)
 
 
-app = FastAPI()
-app.include_router(auths.router, prefix="/auths", tags=["Authentication"])
+app = FastAPI(root_path="/api/v1")
+app.include_router(auths.router, prefix="/auths")
+
 app.add_middleware(
     CORSMiddleware, 
     allow_origins=["*"],
@@ -20,3 +21,11 @@ app.add_middleware(
     allow_headers=["*"]
 )
 create_tables()
+
+@app.get("/")
+def greeting():
+    return {"Hello" : "DocCo"}
+
+@app.get("/health")
+def health():
+    return {"Health": "DocCo"}
