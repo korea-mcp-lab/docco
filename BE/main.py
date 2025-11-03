@@ -4,4 +4,4 @@ app = FastAPI()
 
 @app.get("/")
 def syncronize_notion():
-    return {"Hello" : "Syncronize"}
+    return {"Hello" : "Test CI-CD"}
