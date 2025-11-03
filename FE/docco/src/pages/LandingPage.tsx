@@ -20,7 +20,7 @@ export default function Landing() {
     // 시뮬레이션된 로그인
     setTimeout(() => {
       setLoading(false);
-      navigate('/dashboard');
+      navigate('/main');
     }, 1500);
   };
 
