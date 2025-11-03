@@ -1,14 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.future import select
 from typing import List
 import asyncio
 import json
 
 from app.db.session import get_db_session, AsyncSessionFactory
-from app.models.chatrooms import ChatRoom
-from app.models.messages import Message
+from app.crud import crud_chat
 from app.schemas.chatrooms import ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate
 
 router = APIRouter()
@@ -21,30 +19,21 @@ TAGS = ["Chat"]
     tags=TAGS
 )
 async def create_chat_room(
-    chat_in: ChatRoomCreate,    
+    chat_in: ChatRoomCreate,     
     db: AsyncSession = Depends(get_db_session)
 ):
-    db_chat_room = ChatRoom(
-        title=chat_in.title, 
-        user_id=chat_in.user_id, 
-        team_id=chat_in.team_id
-    )
-    
-    db.add(db_chat_room)
-    await db.commit()
-    await db.refresh(db_chat_room)
-    return db_chat_room
+    return await crud_chat.create_chat_room(db=db, chat_in=chat_in)
 
 @router.get(
     "/list", 
     response_model=List[ChatRoomRead], 
     tags=TAGS
 )
-async def list_chat_rooms(db: AsyncSession = Depends(get_db_session)):
-    stmt = select(ChatRoom).order_by(ChatRoom.created_at.desc())
-    result = await db.execute(stmt)
-    chat_rooms = result.scalars().all()
-    return chat_rooms
+async def list_chat_rooms(
+    user_id: int, 
+    db: AsyncSession = Depends(get_db_session)
+):
+    return await crud_chat.get_chat_rooms_by_user(db=db, user_id=user_id)
 
 
 @router.get(
@@ -52,15 +41,16 @@ async def list_chat_rooms(db: AsyncSession = Depends(get_db_session)):
     response_model=List[MessageRead], 
     tags=TAGS
 )
-async def get_chat_messages(chat_room_id: int, db: AsyncSession = Depends(get_db_session)):
-    db_chat = await db.get(ChatRoom, chat_room_id)
+async def get_chat_messages(
+    chat_room_id: int, 
+    user_id: int, 
+    db: AsyncSession = Depends(get_db_session)
+):
+    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, user_id)
     if db_chat is None:
-        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
+        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
 
-    stmt = select(Message).where(Message.chat_room_id == chat_room_id).order_by(Message.created_at.asc())
-    result = await db.execute(stmt)
-    messages = result.scalars().all()
-    return messages
+    return await crud_chat.get_messages_by_chatroom(db=db, chat_room_id=chat_room_id)
 
 
 @router.get(
@@ -68,10 +58,14 @@ async def get_chat_messages(chat_room_id: int, db: AsyncSession = Depends(get_db
     response_model=ChatRoomRead,
     tags=TAGS
 )
-async def get_chat_info(chat_room_id: int, db: AsyncSession = Depends(get_db_session)):
-    db_chat = await db.get(ChatRoom, chat_room_id)
+async def get_chat_info(
+    chat_room_id: int, 
+    user_id: int, 
+    db: AsyncSession = Depends(get_db_session)
+):
+    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, user_id)
     if db_chat is None:
-        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
+        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
     return db_chat
 
 
@@ -91,10 +85,11 @@ async def _ai_agent_stream(prompt: str, chat_room_id: int):
 
     try:
         async with AsyncSessionFactory() as session:
-            ai_msg = Message(chat_room_id=chat_room_id, role="ai", user_id=None, content=final_text)
-            session.add(ai_msg)
-            await session.commit()
-    except Exception:
+            await crud_chat.create_ai_message(
+                db=session, content=final_text, chat_room_id=chat_room_id
+            )
+    except Exception as e:
+        print(f"AI 메시지 저장 실패: {e}")
         pass
 
 
@@ -103,38 +98,29 @@ async def send_chat_and_stream(
     chat_room_id: int, 
     message_in: MessageCreate, 
     db: AsyncSession = Depends(get_db_session)
-):        
-    db_chat = await db.get(ChatRoom, chat_room_id)
+):
+    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, message_in.user_id)
     if db_chat is None:
-        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
+        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
 
-    db_msg = Message(
-        chat_room_id=chat_room_id, 
-        user_id=message_in.user_id, 
-        content=message_in.content, 
-        role="user"
+    await crud_chat.create_user_message(
+        db=db, message_in=message_in, chat_room_id=chat_room_id
     )
-    
-    db.add(db_msg)
-    await db.commit()
-    await db.refresh(db_msg)
 
     generator = _ai_agent_stream(message_in.content, chat_room_id)
     return StreamingResponse(generator, media_type="text/event-stream")
 
 
 @router.delete("/{chat_room_id}", status_code=status.HTTP_204_NO_CONTENT, tags=TAGS)
-async def delete_chat_room(chat_room_id: int, db: AsyncSession = Depends(get_db_session)):
-    db_chat = await db.get(ChatRoom, chat_room_id)
-    if db_chat is None:
-        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다.")
-
-    stmt = select(Message).where(Message.chat_room_id == chat_room_id)
-    res = await db.execute(stmt)
-    msgs = res.scalars().all()
-    for m in msgs:
-        await db.delete(m)
-
-    await db.delete(db_chat)
-    await db.commit()
+async def delete_chat_room(
+    chat_room_id: int, 
+    user_id: int, 
+    db: AsyncSession = Depends(get_db_session)
+):
+    deleted_chat = await crud_chat.delete_chat_room_and_messages(
+        db=db, chat_room_id=chat_room_id, user_id=user_id
+    )
+    if deleted_chat is None:
+        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
+    
     return
