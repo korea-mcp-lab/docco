@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from api.v1.endpoints import auths
 
 
-app = FastAPI()
+app = FastAPI(root_path="/api/v1")
 app.include_router(auths.router, prefix="/auths")
 
 
