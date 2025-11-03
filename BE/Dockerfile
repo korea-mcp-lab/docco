@@ -1,13 +1,11 @@
 FROM python:3.12.10-slim
 
-WORKDIR /app
+WORKDIR /app/
 
 COPY requirements.txt .
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
-COPY app ./app
-
-ENV PYTHONPATH=/app
+ENV PYTHONPATH=/app/app
 
 COPY ./app /app/app
 
