@@ -1,4 +1,3 @@
-
 interface InputProps {
   label?: string;
   error?: string;

@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../common/Button';
@@ -18,7 +17,7 @@ export default function Header({ user, onProfileClick, onLogout }: HeaderProps) 
   const navigate = useNavigate();
 
   const handleLogoClick = () => {
-    navigate('/');
+    navigate('/dashboard');
   }
 
   const handleProfileClick = () => {
@@ -36,8 +35,8 @@ export default function Header({ user, onProfileClick, onLogout }: HeaderProps) 
       {/* 로고 영역 */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-2 cursor-pointer" onClick={handleLogoClick}>
-          <img src={logoImg} alt="DocCo Logo" className="w-6 h-auto" />
-          <h1 className="text-xl font-bold text-gray-900">
+          <img src={logoImg} alt="DocCo Logo" className="w-4 h-auto" />
+          <h1 className="text-xl font-bold text-primary">
             DocCo
           </h1>
         </div>
@@ -54,7 +53,7 @@ export default function Header({ user, onProfileClick, onLogout }: HeaderProps) 
                 onClick={() => setShowDropdown(!showDropdown)}
                 className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-100 cursor-pointer"
               >
-                <div className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center">
+                <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center">
                   <span className="text-white text-sm font-medium">
                     {user.name.charAt(0).toUpperCase()}
                   </span>
