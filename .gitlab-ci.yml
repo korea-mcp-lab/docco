@@ -54,7 +54,7 @@ frontend-build:
       changes:
         - FE/**/*
   script:
-    - cd FE
+    - cd FE/docco
     - npm install
     - npm run build
     - rm -rf /home/ubuntu/frontend_build/*   # 기존 파일 삭제
