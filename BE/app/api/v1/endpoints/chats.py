@@ -7,14 +7,18 @@ import json
 
 from app.db.session import get_db_session, AsyncSessionFactory
 from app.crud import crud_chat
-from app.schemas.chatrooms import ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate
+from app.schemas.chatrooms import (
+    ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
+)
+from app.schemas.utils import SuccessResponse
 
 router = APIRouter()
 TAGS = ["Chat"]
 
+
 @router.post(
     "/", 
-    response_model=ChatRoomRead,
+    response_model=SuccessResponse[ChatRoomRead],
     status_code=status.HTTP_201_CREATED, 
     tags=TAGS
 )
@@ -22,23 +26,25 @@ async def create_chat_room(
     chat_in: ChatRoomCreate,     
     db: AsyncSession = Depends(get_db_session)
 ):
-    return await crud_chat.create_chat_room(db=db, chat_in=chat_in)
+    db_room = await crud_chat.create_chat_room(db=db, chat_in=chat_in)
+    return {"data": db_room}
 
 @router.get(
     "/list", 
-    response_model=List[ChatRoomRead], 
+    response_model=SuccessResponse[List[ChatRoomRead]],
     tags=TAGS
 )
 async def list_chat_rooms(
     user_id: int, 
     db: AsyncSession = Depends(get_db_session)
 ):
-    return await crud_chat.get_chat_rooms_by_user(db=db, user_id=user_id)
+    rooms = await crud_chat.get_chat_rooms_by_user(db=db, user_id=user_id)
+    return {"data": rooms}
 
 
 @router.get(
     "/{chat_room_id}", 
-    response_model=List[MessageRead], 
+    response_model=SuccessResponse[List[MessageRead]],
     tags=TAGS
 )
 async def get_chat_messages(
@@ -50,12 +56,13 @@ async def get_chat_messages(
     if db_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
 
-    return await crud_chat.get_messages_by_chatroom(db=db, chat_room_id=chat_room_id)
+    messages = await crud_chat.get_messages_by_chatroom(db=db, chat_room_id=chat_room_id)
+    return {"data": messages}
 
 
 @router.get(
     "/{chat_room_id}/info", 
-    response_model=ChatRoomRead,
+    response_model=SuccessResponse[ChatRoomRead],
     tags=TAGS
 )
 async def get_chat_info(
@@ -66,7 +73,7 @@ async def get_chat_info(
     db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, user_id)
     if db_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
-    return db_chat
+    return {"data": db_chat}
 
 
 async def _ai_agent_stream(prompt: str, chat_room_id: int):
@@ -111,7 +118,12 @@ async def send_chat_and_stream(
     return StreamingResponse(generator, media_type="text/event-stream")
 
 
-@router.delete("/{chat_room_id}", status_code=status.HTTP_204_NO_CONTENT, tags=TAGS)
+@router.delete(
+    "/{chat_room_id}", 
+    response_model=SuccessResponse[DeleteSuccessData],
+    status_code=status.HTTP_200_OK, 
+    tags=TAGS
+)
 async def delete_chat_room(
     chat_room_id: int, 
     user_id: int, 
@@ -123,4 +135,4 @@ async def delete_chat_room(
     if deleted_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
     
-    return
+    return {"data": {"message": "채팅방이 성공적으로 삭제되었습니다."}}

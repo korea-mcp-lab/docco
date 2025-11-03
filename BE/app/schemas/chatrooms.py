@@ -1,7 +1,6 @@
 from pydantic import BaseModel
 from datetime import datetime
 
-
 class ChatRoomBase(BaseModel):
     title: str | None = "New Chat"
 
@@ -27,9 +26,11 @@ class MessageRead(BaseModel):
     id: int
     chat_room_id: int
     user_id: int | None
-    role: str
     content: str
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+class DeleteSuccessData(BaseModel):
+    message: str = "Chat room deleted successfully"
