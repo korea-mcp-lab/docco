@@ -1,10 +1,13 @@
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from starlette.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.endpoints import auths, chats
 from app.db.session import db_engine 
 from app.db.base import Base        
+from app.core import error_handlers
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):    
@@ -16,6 +19,20 @@ async def lifespan(app: FastAPI):
     await db_engine.dispose()
 
 app = FastAPI(root_path="/api/v1", lifespan=lifespan)
+
+app.add_exception_handler(
+    RequestValidationError, 
+    error_handlers.validation_exception_handler
+)
+app.add_exception_handler(
+    StarletteHTTPException, 
+    error_handlers.http_exception_handler
+)
+app.add_exception_handler(
+    Exception, 
+    error_handlers.generic_exception_handler
+)
+
 app.include_router(auths.router, prefix="/auths")
 app.include_router(chats.router, prefix="/chats")
 
