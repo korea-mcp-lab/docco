@@ -27,7 +27,8 @@ backend-deploy:
   tags:
     - docker
   rules:
-    - changes:
+    - if: '$CI_COMMIT_BRANCH == "dev"'   # dev 브랜치일 때만
+      changes:
         - BE/**/*
   dependencies:
     - backend-build
@@ -49,7 +50,8 @@ frontend-build:
   tags:
     - front         # EC2 shell Runner
   rules:
-    - changes:
+    - if: '$CI_COMMIT_BRANCH == "dev"'   # dev 브랜치일 때만
+      changes:
         - FE/**/*
   script:
     - cd FE
