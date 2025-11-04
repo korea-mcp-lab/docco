@@ -33,4 +33,3 @@ typing-inspection==0.4.2
 typing_extensions==4.15.0
 uvicorn==0.38.0
 PyJWT==2.9.0
-redis==5.2.0
