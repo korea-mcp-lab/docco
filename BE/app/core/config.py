@@ -1,6 +1,3 @@
-# pydantic의 BaseSettings를 상속한 Settings 클래스는 .env에 정의한 데이터베이스 환경 정보를 가져와 변수에 저장한다.
-# @lru_cache()를 통해 Settings 클래스의 데이터를 캐싱하고 최초 클래스 인스턴스 생성 이후로 캐싱된 인스턴스를 반환한다.
-
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -28,6 +25,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
 
+# 캐싱된 Settings 인스턴스를 반환하는 함수
 @lru_cache()
 def get_setting():
     return Settings()

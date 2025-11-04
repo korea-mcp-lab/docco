@@ -1,5 +1,6 @@
 import LandingPage from "../pages/LandingPage";
-import Dashboard from "../pages/DashboradPage";
+import Main from "../pages/MainPage";
+import Profile from "../pages/ProfilePage";
 
 export const routes = [
     {
@@ -7,7 +8,11 @@ export const routes = [
         element: <LandingPage />,
     },          
     {
-        path: "/dashboard",
-        element: <Dashboard />,
+        path: "/main",
+        element: <Main />,
+    },
+    {
+        path: "/profile",
+        element: <Profile />,
     }
 ];
