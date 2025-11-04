@@ -9,6 +9,19 @@ class Settings(BaseSettings):
     MYSQL_USER: str
     MYSQL_PASSWORD: str
     
+    # JWT 설정
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str
+    JWT_ACCESS_TOKEN_EXPIRE_HOURS: int
+    
+    # Redis 설정
+    REDIS_HOST: str
+    REDIS_PORT: int
+    REDIS_DB: int
+    
+    # 쿠키 설정
+    COOKIE_SECURE: bool  # HTTPS에서만 전송 (개발 환경에서는 .env를 False로 설정)
+    
     class Config:
         env_file = ".env"
 

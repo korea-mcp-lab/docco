@@ -4,7 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.v1.endpoints import auths, chats
+from app.api.v1.endpoints import auths, teams, chats
 from app.db.session import db_engine 
 from app.db.base import Base        
 from app.core import error_handlers
@@ -18,7 +18,10 @@ async def lifespan(app: FastAPI):
     
     await db_engine.dispose()
 
-app = FastAPI(root_path="/api/v1", lifespan=lifespan)
+app = FastAPI(
+    root_path="/api/v1",
+    lifespan=lifespan
+)
 
 app.add_exception_handler(
     RequestValidationError, 
@@ -34,6 +37,7 @@ app.add_exception_handler(
 )
 
 app.include_router(auths.router, prefix="/auths")
+app.include_router(teams.router, prefix="/teams")
 app.include_router(chats.router, prefix="/chats")
 
 app.add_middleware(
