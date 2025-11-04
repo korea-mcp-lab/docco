@@ -5,7 +5,7 @@ import os
 
 
 ENV_MODE = os.getenv("ENV_MODE")  # dev, None 등
-print("ENV_MODE : " + ENV_MODE)
+print("ENV_MODE : ", ENV_MODE)
 class Settings(BaseSettings):
     # MySQL 필수
     MYSQL_HOST: str
