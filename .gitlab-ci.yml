@@ -18,12 +18,14 @@ backend-deploy:
   script:
     - cd BE
     - docker build -t $IMAGE_NAME .
-    - docker rm -f $CONTAINER_NAME || true
-    - docker run -d \
-      --name $CONTAINER_NAME \
-      -p 8001:8000 \
-      --env-file /home/ubuntu/infra/.env.dev \
-      $IMAGE_NAME
+    - |
+      docker rm -f $CONTAINER_NAME || true
+      docker run -d \
+        --name $CONTAINER_NAME \
+        -p 8001:8000 \
+        --env-file /home/ubuntu/infra/.env.dev \
+        $IMAGE_NAME
+
 
 
 
