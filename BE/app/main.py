@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from starlette.middleware.cors import CORSMiddleware
 
-from app.api.v1.endpoints import auths
+from app.api.v1.endpoints import auths, teams
 from app.db.session import db_engine 
 from app.db.base import Base        
 
@@ -25,13 +25,11 @@ async def lifespan(app: FastAPI):
     print("애플리케이션 종료.")
 
 app = FastAPI(
-    title="My Project API",
-    description="비동기 FastAPI + SQLAlchemy",
+    root_path="/api/v1",
     lifespan=lifespan
 )
-
-app = FastAPI(root_path="/api/v1")
 app.include_router(auths.router, prefix="/auths")
+app.include_router(teams.router, prefix="/teams")
 
 app.add_middleware(
     CORSMiddleware, 
