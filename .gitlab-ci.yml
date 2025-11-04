@@ -24,6 +24,7 @@ backend-deploy:
       docker run -d \
         --name $CONTAINER_NAME \
         -p 8001:8000 \
+        -e ENV_MODE=deev \
         --env-file /home/ubuntu/infra/.env.dev \
         $IMAGE_NAME
 
