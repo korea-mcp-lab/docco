@@ -16,6 +16,7 @@ backend-deploy:
     CONTAINER_NAME: docco-be-app
     IMAGE_NAME: docco-be-app
   script:
+    - echo $ENV_MODE
     - cd BE
     - docker build -t $IMAGE_NAME .
     - |
