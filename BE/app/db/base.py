@@ -1,4 +1,4 @@
-# 다수의 데이터 모델을 한곳에서 연동할 수 있도록 한다.
+# Mysql table과 매핑되는 Python 클래스의 슈퍼 클래스 역할
 from app.db.base_class import Base
-from app.models.comments import Comment
-from app.models.posts import Post
+from app.models.chatrooms import ChatRoom
+from app.models.messages import Message

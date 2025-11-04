@@ -14,21 +14,18 @@ SQLALCHEMY_DATABASE_URL = 'mysql+asyncmy://{}:{}@{}:{}/{}'.format(
 
 db_engine = create_async_engine(
     SQLALCHEMY_DATABASE_URL,
-    echo=True, # 개발 시 쿼리 로그 확인
+    echo=True, 
     pool_pre_ping=True
 )
 
 AsyncSessionFactory = sessionmaker(
     bind=db_engine, 
-    class_=AsyncSession, # 비동기 세션 클래스 지정
+    class_=AsyncSession, 
     autocommit=False, 
     autoflush=False
 )
 
-async def get_db_session() -> AsyncSession:
-    """
-    API 엔드포인트에서 사용할 비동기 DB 세션 의존성 함수.
-    """
+async def get_db_session():
     async with AsyncSessionFactory() as session:
         try:
             yield session
