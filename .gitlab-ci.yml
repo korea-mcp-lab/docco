@@ -2,49 +2,32 @@ stages:
   - build
   - deploy
 
-##############################
-# 📦 백엔드 파이프라인 (Docker Executor)
-##############################
-backend-build:
-  stage: build
-  image: docker:28.5.1
-  tags:
-    - docker        # 백엔드용 Runner
-  rules:
-    - changes:
-        - BE/**/*
-  script:
-    - cd BE
-    - docker build -t docco-be-app .
-    - docker save docco-be-app > ../image.tar
-  artifacts:
-    paths:
-      - image.tar
-
 backend-deploy:
   stage: deploy
   image: docker:28.5.1
   tags:
     - docker
   rules:
-    - if: '$CI_COMMIT_BRANCH == "dev"'   # dev 브랜치일 때만
+    - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
         - BE/**/*
-  dependencies:
-    - backend-build
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
     CONTAINER_NAME: docco-be-app
     IMAGE_NAME: docco-be-app
   script:
+    - cd BE
+    # Docker 이미지 빌드
+    - docker build -t $IMAGE_NAME .
+    # 기존 컨테이너 제거
     - docker rm -f $CONTAINER_NAME || true
-    - docker load < image.tar
+    # 컨테이너 실행
     - docker run -d \
         --name $CONTAINER_NAME \
         -p 8001:8000 \
         -v /home/ubuntu/infra/.env.dev:/app/.env.dev:ro \
         --env-file /app/.env.dev \
-        $IMAGE_NAME    
+        $IMAGE_NAME
 
 ##############################
 # 🎨 프론트엔드 파이프라인 (EC2 shell executor)
