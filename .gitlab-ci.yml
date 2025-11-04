@@ -39,7 +39,12 @@ backend-deploy:
   script:
     - docker rm -f $CONTAINER_NAME || true
     - docker load < image.tar
-    - docker run -d --name $CONTAINER_NAME -p 8001:8000 $IMAGE_NAME
+    - docker run -d \
+        --name $CONTAINER_NAME \
+        -p 8001:8000 \
+        -v /home/ubuntu/infra/.env.dev:/app/.env.dev:ro \
+        --env-file /app/.env.dev \
+        $IMAGE_NAME    
 
 ##############################
 # 🎨 프론트엔드 파이프라인 (EC2 shell executor)
