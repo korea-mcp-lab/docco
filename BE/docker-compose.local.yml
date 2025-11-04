@@ -11,9 +11,26 @@ services:
       - ./mysql/data:/var/lib/mysql
     env_file: .env
     environment:
+      MYSQL_ROOT_PASSWORD: 1234        # 루트 비밀번호
+      MYSQL_DATABASE: fastapi_db        # 초기 생성 DB
+      MYSQL_USER: user                  # 일반 유저 이름
+      MYSQL_PASSWORD: 1234              # 일반 유저 비밀번호
       TZ: Asia/Seoul
+
     restart: always
     
+  redis:
+    image: redis:7.2
+    container_name: redis-server
+    ports:
+      - 6379:6379
+    volumes:
+      - ./redis/data:/data
+    command: ["redis-server", "--appendonly", "no"]
+    environment:
+      TZ: Asia/Seoul
+    restart: always
+
   server:
     build:
       context: .
