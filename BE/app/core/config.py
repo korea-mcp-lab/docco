@@ -49,3 +49,4 @@ def get_setting():
             raise ValueError(f"Missing Redis credentials in {ENV_MODE}: {missing}")
 
     return settings
+    
