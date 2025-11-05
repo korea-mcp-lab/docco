@@ -148,24 +148,17 @@ async def callback(
         )
         
         # Redis에 토큰 저장 (키: token:{user_id}, 값: 토큰, TTL: 토큰 만료 시간과 동일)
-        redis_client = get_redis_client()
+        redis_client = await get_redis_client()
         redis_key = db_user.userId
-        redis_client.setex(
+        await redis_client.setex(
             redis_key,
             int(access_token_expires.total_seconds()),
             access_token
         )
         print(f"✅ JWT 토큰 발행 및 Redis 저장 완료: {db_user.userId}")
         
-        # 쿠키에 JWT 토큰 저장
-        response = JSONResponse(content={
-            "message": "회원가입 성공" if is_new_user else "로그인 성공",
-            "user": {
-                "userId": db_user.userId,
-                "name": db_user.name,
-                "email": db_user.email
-            }
-        })
+        # 메인 페이지로 리다이렉트하면서 쿠키 설정
+        response = RedirectResponse(url="/docco", status_code=302)
         
         # HttpOnly 쿠키로 토큰 저장 (XSS 공격 방지)
         response.set_cookie(
@@ -193,9 +186,9 @@ async def logout(
     """
     로그아웃 - Redis에서 토큰 제거 및 쿠키 삭제
     """
-    redis_client = get_redis_client()
+    redis_client = await get_redis_client()
     redis_key = current_user.userId
-    redis_client.delete(redis_key)
+    await redis_client.delete(redis_key)
     
     # 쿠키 삭제 (설정할 때와 동일한 옵션 필요)
     settings = get_setting()
@@ -209,11 +202,6 @@ async def logout(
     )
     
     return response
-
-
-@router.get("/login/success")
-def login_success():
-    return {"login success" : "pass"}
 
 
 # 4️⃣ 유저 정보 확인 (보호된 엔드포인트 예시)

@@ -1,13 +1,18 @@
 from fastapi import Depends, HTTPException, status, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db_session
 from app.crud import crud_auth
 from app.core.jwt_utils import decode_access_token
 from app.core.redis_client import get_redis_client
 
+# Swagger UI용 보안 스키마 (선택적 - Swagger UI에서만 사용)
+security = HTTPBearer(auto_error=False)
+
 
 async def get_current_user(
     request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: AsyncSession = Depends(get_db_session)
 ):
     """
@@ -19,11 +24,14 @@ async def get_current_user(
     # 쿠키에서 토큰 읽기 (우선순위 1)
     token = request.cookies.get("access_token")
     
-    # 쿠키에 없으면 Authorization 헤더에서 읽기 (하위 호환성)
+    # 쿠키에 없으면 Authorization 헤더에서 읽기 (Swagger UI 및 하위 호환성)
     if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.replace("Bearer ", "")
+        if credentials:
+            token = credentials.credentials
+        else:
+            auth_header = request.headers.get("Authorization")
+            if auth_header and auth_header.startswith("Bearer "):
+                token = auth_header.replace("Bearer ", "")
     
     if not token:
         raise HTTPException(
@@ -50,9 +58,9 @@ async def get_current_user(
         )
     
     # 2. Redis에서 토큰 확인
-    redis_client = get_redis_client()
+    redis_client = await get_redis_client()
     redis_key = user_id
-    stored_token = redis_client.get(redis_key)
+    stored_token = await redis_client.get(redis_key)
     
     if stored_token != token:
         raise HTTPException(
