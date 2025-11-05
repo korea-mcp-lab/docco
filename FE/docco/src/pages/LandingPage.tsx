@@ -5,7 +5,7 @@ import Input from '../components/common/Input';
 import Card from '../components/common/Card';
 import logoImg from '../assets/logo.png';
 
-export default function Landing() {
+export default function LandingPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
@@ -20,7 +20,7 @@ export default function Landing() {
     // 시뮬레이션된 로그인
     setTimeout(() => {
       setLoading(false);
-      navigate('/main');
+      navigate('/teams');
     }, 1500);
   };
 

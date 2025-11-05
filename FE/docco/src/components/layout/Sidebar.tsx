@@ -1,4 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
+
+interface Team {
+  id: string;
+  name: string;
+  project: string;
+}
 
 interface SidebarProps {
   mode: 'documents' | 'chat';
@@ -9,6 +16,34 @@ interface SidebarProps {
 
 export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onChatSelect }: SidebarProps) {
   const [selectedDocType, setSelectedDocType] = useState('all');
+  const [showTeamDropdown, setShowTeamDropdown] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { teamId } = useParams();
+
+  // URL 쿼리 파라미터에서 type 읽어서 선택된 문서 타입 업데이트
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const typeParam = params.get('type');
+    if (typeParam) {
+      setSelectedDocType(typeParam);
+    }
+  }, [location.search]);
+
+  // 샘플 팀 데이터 (실제로는 API에서 가져와야 함)
+  const teams: Team[] = [
+    { id: '1', name: 'Frontend Team', project: 'DocAgent 프로젝트' },
+    { id: '2', name: 'Backend Team', project: 'API 서버 개발' },
+    { id: '3', name: 'DevOps Team', project: '인프라 구축' },
+  ];
+
+  // 현재 선택된 팀
+  const currentTeam = teams.find(team => team.id === teamId) || teams[0];
+
+  const handleTeamChange = (newTeamId: string) => {
+    navigate(`/docco/${newTeamId}`);
+    setShowTeamDropdown(false);
+  };
   
   // 문서 분류 예시 데이터
   const documentTypes = [
@@ -30,6 +65,75 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
 
   return (
     <div className="w-64 bg-white border-r border-gray-200 h-full flex flex-col">
+      {/* 팀 선택 드롭다운 */}
+      <div className="p-4 border-b border-gray-200">
+        <div className="relative">
+          <button
+            onClick={() => setShowTeamDropdown(!showTeamDropdown)}
+            className="w-full flex items-center justify-between px-3 py-2 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer border border-gray-200"
+          >
+            <div className="flex flex-col items-start">
+              <span className="text-sm font-semibold text-gray-900">{currentTeam.name}</span>
+              <span className="text-xs text-gray-500">{currentTeam.project}</span>
+            </div>
+            <i className={`${showTeamDropdown ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} text-gray-500`}></i>
+          </button>
+
+          {showTeamDropdown && (
+            <>
+              {/* 배경 클릭 시 닫기 */}
+              <div 
+                className="fixed inset-0 z-40" 
+                onClick={() => setShowTeamDropdown(false)}
+              />
+              
+              {/* 드롭다운 메뉴 */}
+              <div className="absolute left-0 right-0 mt-2 mx-4 bg-white rounded-lg shadow-lg border border-gray-200 py-2 z-50">
+                {/* 팀 전환 헤더 */}
+                <div className="px-3 py-2 border-b border-gray-100">
+                  <p className="text-xs font-medium text-gray-500">팀 전환</p>
+                </div>
+                
+                {/* 팀 목록 */}
+                <div className="max-h-64 overflow-y-auto">
+                  {teams.map((team) => (
+                    <button
+                      key={team.id}
+                      onClick={() => handleTeamChange(team.id)}
+                      className={`w-full px-3 py-3 text-left hover:bg-gray-50 transition-colors cursor-pointer flex items-center justify-between ${
+                        team.id === teamId ? 'bg-primary/10' : ''
+                      }`}
+                    >
+                      <div className="flex flex-col">
+                        <span className="text-sm font-semibold text-gray-900">{team.name}</span>
+                        <span className="text-xs text-gray-500">{team.project}</span>
+                      </div>
+                      {team.id === teamId && (
+                        <i className="ri-check-line text-primary text-lg"></i>
+                      )}
+                    </button>
+                  ))}
+                </div>
+
+                {/* 팀 관리 푸터 */}
+                <div className="px-3 py-2 border-t border-gray-100">
+                  <button
+                    onClick={() => {
+                      setShowTeamDropdown(false);
+                      navigate(`/team-settings/${teamId}`);
+                    }}
+                    className="w-full px-2 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 rounded cursor-pointer flex items-center"
+                  >
+                    <i className="ri-settings-3-line mr-2"></i>
+                    팀 설정
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
       {/* 토글 영역 */}
       <div className="p-4 border-b border-gray-200">
         <div className="flex bg-gray-100 rounded-lg p-1">
@@ -71,6 +175,12 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
                   onClick={() => {
                     setSelectedDocType(type.id);
                     onDocumentTypeSelect?.(type.id);
+                    // URL 업데이트
+                    if (type.id === 'all') {
+                      navigate(`/docco/${teamId}`);
+                    } else {
+                      navigate(`/docco/${teamId}?type=${type.id}`);
+                    }
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 text-sm rounded-lg transition-colors cursor-pointer ${
                     selectedDocType === type.id

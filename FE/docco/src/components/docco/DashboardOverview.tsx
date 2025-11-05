@@ -3,6 +3,9 @@ import Button from '../common/Button';
 import { getTypeIcon, getTypeName, getStatusBadge } from '../../utils/documentUtils';
 
 export default function DashboardOverview() {
+  // 마지막 동기화 시간
+  const lastSyncTime = '2025. 11. 05. 오전 10:28';
+
   // 최근 열람한 문서
   const recentDocuments = [
     {
@@ -97,10 +100,15 @@ export default function DashboardOverview() {
           <h1 className="text-2xl font-bold text-gray-900">대시보드</h1>
           <p className="text-gray-600 mt-1">프로젝트 문서와 활동을 한눈에 확인하세요</p>
         </div>
-        <Button>
-          <i className="ri-add-line mr-2"></i>
-          새 문서 작성
-        </Button>
+        <div className="flex flex-col items-end">
+          <Button>
+            <i className="ri-refresh-line mr-2"></i>
+            문서 동기화
+          </Button>
+          <p className="text-xs text-gray-500 mt-2">
+            마지막 동기화: {lastSyncTime}
+          </p>
+        </div>
       </div>
 
       {/* 상태 카드 */}

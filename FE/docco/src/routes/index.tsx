@@ -1,18 +1,33 @@
 import LandingPage from "../pages/LandingPage";
-import Main from "../pages/MainPage";
-import Profile from "../pages/ProfilePage";
+import TeamsPage from "../pages/TeamsPage";
+import DoccoPage from "../pages/DoccoPage";
+import ProfilePage from "../pages/ProfilePage";
+import TeamSettingsPage from "../pages/TeamSettingsPage";
+import DocumentDetailPage from "../pages/DocumentDetailPage";
 
 export const routes = [
     {
         path: "/",
         element: <LandingPage />,
+    },
+    {
+        path: "/teams",
+        element: <TeamsPage />,
     },          
     {
-        path: "/main",
-        element: <Main />,
+        path: "/docco/:teamId",
+        element: <DoccoPage />,
+    },
+    {
+        path: "/docco/:teamId/:documentType/:documentId",
+        element: <DocumentDetailPage />,
     },
     {
         path: "/profile",
-        element: <Profile />,
+        element: <ProfilePage />,
+    },
+    {
+        path: "/team-settings/:teamId",
+        element: <TeamSettingsPage />,
     }
 ];
