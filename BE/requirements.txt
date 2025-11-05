@@ -1,3 +1,4 @@
+alembic==1.17.1
 aiomysql==0.3.2
 alembic==1.17.1
 annotated-doc==0.0.3
