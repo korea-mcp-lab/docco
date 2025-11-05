@@ -3,7 +3,6 @@ from functools import lru_cache
 from typing import Optional
 import os
 
-
 ENV_MODE = os.getenv("ENV_MODE")  # dev, None 등
 print("ENV_MODE : ", ENV_MODE)
 
@@ -24,6 +23,15 @@ class Settings(BaseSettings):
     SLACK_BOT_TOKEN: str | None = None
     DEFAULT_SUMMARY_CHANNEL: str | None = None
     DISCORD_WEBHOOK_URL: str | None = None
+
+    SSAFY_CLIENT_ID: str
+    SSAFY_CLIENT_SECRET: str
+    SSAFY_REDIRECT_URI: str
+    SSAFY_TOKEN_URL: str
+    SSAFY_USERINFO_URL: str
+    SSAFY_AUTH_URL: str
+    SSAFY_USER_API_BASE: str
+    SSAFY_API_KEY: str
 
     class Config:
         env_file = ".env"
