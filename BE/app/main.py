@@ -3,14 +3,34 @@ from contextlib import asynccontextmanager
 from starlette.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from sshtunnel import SSHTunnelForwarder
 
 from app.api.v1.endpoints import auths, teams, chats, docco
 from app.db.session import db_engine 
 from app.db.base import Base        
 from app.core import error_handlers
 
+from app.core.config import get_setting
+
+
+settings = get_setting()
+tunnel = None  # 전역 SSH 터널 변수
+
 @asynccontextmanager
-async def lifespan(app: FastAPI):    
+async def lifespan(app: FastAPI):
+    global tunnel
+
+    print("[STARTUP] SSH 터널 연결 중...")
+    tunnel = SSHTunnelForwarder(
+        (settings.SSH_HOST, settings.SSH_PORT),
+        ssh_username=settings.SSH_USER,
+        ssh_pkey=settings.SSH_KEY_PATH,
+        remote_bind_address=(settings.RDS_ENDPOINT, settings.RDS_PORT),
+        local_bind_address=(settings.LOCAL_BIND_HOST, settings.LOCAL_BIND_PORT)
+    )
+    tunnel.start()
+    print(f"[SSH] 터널 연결 완료 → {settings.LOCAL_BIND_HOST}:{settings.LOCAL_BIND_PORT}")
+
     async with db_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all) 
     
