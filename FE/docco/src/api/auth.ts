@@ -1,7 +1,5 @@
 import apiClient from './config';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-
 export interface LoginResponse {
   access_token: string;
   token_type: string;
@@ -14,6 +12,7 @@ export interface LoginResponse {
 
 // SSAFY 로그인 - OAuth 리다이렉트 방식
 export const ssafyLogin = (): void => {
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
   window.location.href = `${API_BASE_URL}/api/v1/auths/login`;
 };
 
