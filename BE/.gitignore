@@ -125,7 +125,8 @@ celerybeat.pid
 *.sage.py
 
 # Environments
-.env
+.env.local
+.env.dev
 .venv
 env/
 venv/
@@ -187,3 +188,6 @@ pyvenv.cfg
 pip-selfcheck.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python,venv
+
+SUPERAPP-User-S13P31A404-Key.pem
+K13A404T.pem
