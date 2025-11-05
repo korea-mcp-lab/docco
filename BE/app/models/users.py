@@ -6,7 +6,7 @@ from app.models.user_team import user_team_association
 class User(Base):
     __tablename__ = "user"
     
-    _id = Column(Integer, primary_key=True, autoincrement=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     userId = Column(String(255), nullable=False, unique=True)
     name = Column(String(255), nullable=False)
     email = Column(String(255), nullable=False, unique=True)

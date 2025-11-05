@@ -27,8 +27,7 @@ async def create_chat_room(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    chat_in.user_id = current_user._id
-    db_room = await crud_chat.create_chat_room(db=db, chat_in=chat_in)
+    db_room = await crud_chat.create_chat_room(db=db, chat_in=chat_in, user_id=current_user.id)
     return {"data": db_room}
 
 @router.get(
@@ -40,7 +39,7 @@ async def list_chat_rooms(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    rooms = await crud_chat.get_chat_rooms_by_user(db=db, user_id=current_user._id)
+    rooms = await crud_chat.get_chat_rooms_by_user(db=db, user_id=current_user.id)
     return {"data": rooms}
 
 
@@ -54,7 +53,7 @@ async def get_chat_messages(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, current_user._id)
+    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, current_user.id)
     if db_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
 
@@ -72,7 +71,7 @@ async def get_chat_info(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, current_user._id)
+    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, current_user.id)
     if db_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
     return {"data": db_chat}
@@ -118,13 +117,11 @@ async def send_chat_and_stream(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, current_user._id)
+    db_chat = await crud_chat.get_chat_room_by_owner(db, chat_room_id, current_user.id)
     if db_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
 
-    await crud_chat.create_user_message(
-        db=db, message_in=message_in, chat_room_id=chat_room_id
-    )
+    await crud_chat.create_user_message(db=db, message_in=message_in, chat_room_id=chat_room_id, user_id=current_user.id)
 
     generator = _ai_agent_stream(message_in.content, chat_room_id)
     return StreamingResponse(generator, media_type="text/event-stream")
@@ -141,7 +138,7 @@ async def delete_chat_room(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    deleted_chat = await crud_chat.delete_chat_room_and_messages(db=db, chat_room_id=chat_room_id, user_id=current_user._id)
+    deleted_chat = await crud_chat.delete_chat_room_and_messages(db=db, chat_room_id=chat_room_id, user_id=current_user.id)
     if deleted_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
     

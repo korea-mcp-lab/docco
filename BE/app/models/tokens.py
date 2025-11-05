@@ -11,7 +11,7 @@ class TokenSource(enum.Enum):
 class Token(Base):
     __tablename__ = "token"
 
-    _id = Column(Integer, primary_key=True, autoincrement=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     teamId = Column(Integer, ForeignKey("team.id"), nullable=False)
     source = Column(Enum(TokenSource), nullable=False)
     api_token = Column(String(255), nullable=True)
