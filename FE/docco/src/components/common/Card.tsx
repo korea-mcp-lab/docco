@@ -3,13 +3,15 @@ interface CardProps {
   className?: string;
   padding?: 'none' | 'sm' | 'md' | 'lg';
   hover?: boolean;
+  onClick?: () => void;
 }
 
 export default function Card({ 
   children, 
   className = '', 
   padding = 'md',
-  hover = false 
+  hover = false,
+  onClick
 }: CardProps) {
   const paddingClasses = {
     none: '',
@@ -19,12 +21,15 @@ export default function Card({
   };
   
   return (
-    <div className={`
-      bg-white rounded-lg border border-gray-200 shadow-sm
-      ${hover ? 'hover:shadow-md transition-shadow cursor-pointer' : ''}
-      ${paddingClasses[padding]}
-      ${className}
-    `}>
+    <div 
+      className={`
+        bg-white rounded-lg border border-gray-200 shadow-sm
+        ${hover ? 'hover:shadow-md transition-shadow cursor-pointer' : ''}
+        ${paddingClasses[padding]}
+        ${className}
+      `}
+      onClick={onClick}
+    >
       {children}
     </div>
   );

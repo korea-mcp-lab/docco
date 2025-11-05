@@ -11,7 +11,7 @@ from app.crud.crud_team import (
     create_team,
     add_user_to_team,
     remove_user_from_team,
-    set_user_teams,
+    regenerate_invite_code,
 )
 
 __all__ = [
@@ -26,7 +26,7 @@ __all__ = [
     "create_team",
     "add_user_to_team",
     "remove_user_from_team",
-    "set_user_teams",
+    "regenerate_invite_code",
 ]
 
 
