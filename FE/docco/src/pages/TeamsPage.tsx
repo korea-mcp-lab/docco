@@ -67,7 +67,7 @@ export default function TeamsPage() {
       
       // 성공 모달 표시
       setNewTeamCode(teamData.teamCode);
-      setNewTeamId(String(newTeam.teamId));
+      setNewTeamId(String(newTeam.id));
       setIsCreateModalOpen(false);
       setIsSuccessModalOpen(true);
       
@@ -97,8 +97,6 @@ export default function TeamsPage() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header 
         user={user}
-        onProfileClick={() => navigate('/profile')}
-        onLogout={() => navigate('/')}
       />
       
       <main className="flex-1 px-8 py-12">
@@ -150,20 +148,20 @@ export default function TeamsPage() {
             {/* 팀 카드들 */}
             {!loading && !error && teams.map((team) => (
               <Card 
-                key={team.teamId}
+                key={team.id}
                 className="flex flex-col min-h-[280px] cursor-pointer hover:shadow-lg transition-all hover:scale-[1.02]"
                 padding="none"
-                onClick={() => handleTeamClick(team.teamId)}
+                onClick={() => handleTeamClick(team.id)}
               >
                 <div className="p-6 flex flex-col h-full">
                   {/* 팀 카드 헤더 */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex-1">
                       <h3 className="text-xl font-bold text-gray-900 mb-1">
-                        {team.teamName}
+                        {team.teamCode}
                       </h3>
                       <p className="text-sm text-gray-600">
-                        {team.description || '팀 설명이 없습니다'}
+                        {team.projectName}
                       </p>
                     </div>
                     <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">
@@ -173,15 +171,21 @@ export default function TeamsPage() {
 
                   {/* 설명 */}
                   <p className="text-gray-600 text-sm mb-4 flex-1">
-                    팀 ID: {team.teamId}
+                    {team.description || '팀 설명이 없습니다'}
                   </p>
 
                   {/* 정보 */}
                   <div className="flex items-center gap-4 text-sm text-gray-500">
                     <div className="flex items-center gap-1">
-                      <i className="ri-time-line"></i>
-                      <span>{formatTimeAgo(team.createdAt)}</span>
+                      <i className="ri-key-line"></i>
+                      <span>초대코드: {team.inviteCode}</span>
                     </div>
+                    {team.createdAt && (
+                      <div className="flex items-center gap-1">
+                        <i className="ri-time-line"></i>
+                        <span>{formatTimeAgo(team.createdAt)}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </Card>

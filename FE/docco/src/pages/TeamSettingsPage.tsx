@@ -1,5 +1,5 @@
 import { useState } from 'react';
-// import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
@@ -7,7 +7,7 @@ import Input from '../components/common/Input';
 import { getServiceInfo } from '../utils/serviceUtils';
 
 export default function TeamSettingsPage() {
-//   const { teamId } = useParams();
+  const { teamId } = useParams();
 
   // 사용자 데이터
   const userData = {
@@ -136,8 +136,7 @@ export default function TeamSettingsPage() {
     <div className="min-h-screen bg-gray-50">
       <Header 
         user={userData}
-        onProfileClick={() => {}}
-        onLogout={() => {}}
+        teamId={teamId}
       />
       
       {/* 팀 설정 헤더 */}

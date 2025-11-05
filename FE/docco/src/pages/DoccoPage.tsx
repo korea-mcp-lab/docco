@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
 import DashboardOverview from '../components/docco/DashboardOverview';
@@ -8,6 +8,7 @@ import ChatView from '../components/docco/ChatView';
 
 export default function DoccoPage() {
   const location = useLocation();
+  const { teamId } = useParams();
   const [mode, setMode] = useState<'documents' | 'chat'>('documents');
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
@@ -42,22 +43,11 @@ export default function DoccoPage() {
     setSelectedChatId(chatId);
   };
 
-  const handleProfileClick = () => {
-    // 마이페이지로 이동 로직
-    console.log('마이페이지로 이동');
-  };
-
-  const handleLogout = () => {
-    // 로그아웃 로직
-    console.log('로그아웃');
-  };
-
   return (
     <div className="h-screen flex flex-col bg-gray-50">
       <Header 
         user={user}
-        onProfileClick={handleProfileClick}
-        onLogout={handleLogout}
+        teamId={teamId}
       />
       
       <div className="flex-1 flex overflow-hidden">

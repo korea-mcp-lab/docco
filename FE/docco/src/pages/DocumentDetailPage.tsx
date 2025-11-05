@@ -144,8 +144,7 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
     <div className="min-h-screen bg-gray-50">
       <Header 
         user={user}
-        onProfileClick={() => navigate('/profile')}
-        onLogout={() => navigate('/')}
+        teamId={teamId}
       />
 
       <div className="max-w-6xl mx-auto p-6">

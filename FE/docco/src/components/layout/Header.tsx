@@ -2,22 +2,28 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../common/Button';
 import logoImg from '../../assets/logo.png';
+import { logout } from '../../api/auth';
 
 interface HeaderProps {
   user?: {
     name: string;
     avatar?: string;
   };
+  teamId?: string | number;
   onProfileClick?: () => void;
   onLogout?: () => void;
 }
 
-export default function Header({ user }: HeaderProps) {
+export default function Header({ user, teamId }: HeaderProps) {
   const [showDropdown, setShowDropdown] = useState(false);
   const navigate = useNavigate();
 
   const handleLogoClick = () => {
-    navigate('/teams');
+    if (teamId) {
+      navigate(`/docco/${teamId}`);
+    } else {
+      navigate('/teams');
+    }
   }
 
   const handleProfileClick = () => {
@@ -25,9 +31,14 @@ export default function Header({ user }: HeaderProps) {
     setShowDropdown(false);
   };
 
-  const handleLogout = () => {
-    navigate('/');
+  const handleLogout = async () => {
     setShowDropdown(false);
+    try {
+      await logout();
+    } catch (err) {
+      console.error('로그아웃 실패:', err);
+      navigate('/');
+    }
   };
 
   return (

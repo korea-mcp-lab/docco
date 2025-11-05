@@ -1,11 +1,13 @@
 import apiClient from './config';
 
-// 팀 인터페이스
+// 팀 인터페이스 (API 응답 구조에 맞춤)
 export interface Team {
-  teamId: number;
-  teamName: string;
-  createdAt: string;
-  description?: string;
+  id: number;              // 팀 ID
+  teamCode: string;        // 팀 코드 (팀 이름)
+  projectName: string;     // 프로젝트 이름
+  description: string | null;  // 설명
+  inviteCode: string;      // 초대 코드
+  createdAt?: string;      // 생성 시간
 }
 
 // 팀 목록 응답 인터페이스
@@ -18,7 +20,6 @@ export interface TeamsResponse {
 export const getMyTeams = async (): Promise<Team[]> => {
   try {
     const response = await apiClient.get<TeamsResponse>('/api/v1/teams/');
-    console.log('팀 목록 응답:', response.data);
     return response.data.data;
   } catch (error) {
     console.error('팀 목록 가져오기 실패:', error);
