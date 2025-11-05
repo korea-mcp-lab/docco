@@ -35,7 +35,7 @@ async def create_chat_room(
 
 # 채팅 리스트 조회
 @router.get(
-    "/list", 
+    "/list",
     response_model=SuccessResponse[List[ChatRoomRead]],
     tags=TAGS
 )
@@ -54,7 +54,7 @@ async def list_chat_rooms(
 
 # 전체 채팅 내역 조회
 @router.get(
-    "/{chat_room_id}", 
+    "/{chat_room_id}/messages", 
     response_model=SuccessResponse[List[MessageRead]],
     tags=TAGS
 )
@@ -87,7 +87,7 @@ async def get_chat_info(
     return {"data": db_chat}
 
 # 채팅 전송
-@router.post("/stream/{chat_room_id}", tags=TAGS)
+@router.post("/stream/{chat_room_id}/messages", tags=TAGS)
 async def send_chat_and_stream(
     chat_room_id: int, 
     message_in: MessageCreate, 
