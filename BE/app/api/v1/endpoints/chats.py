@@ -11,6 +11,7 @@ from app.schemas.chatrooms import (
     ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
 )
 from app.schemas.response import SuccessResponse
+from app.agent_factory import create_dynamic_agent
 
 router = APIRouter()
 TAGS = ["Chat"]
@@ -76,27 +77,36 @@ async def get_chat_info(
 
 
 async def _ai_agent_stream(prompt: str, chat_room_id: int):
-    words = prompt.split()
-    assembled = []
-    for i, w in enumerate(words, start=1):
-        assembled.append(w)
-        chunk = " ".join(assembled[-min(6, len(assembled)):])
-        payload = {"text": chunk, "progress": i / max(1, len(words))}
-        yield f"data: {json.dumps(payload)}\n\n"
-        await asyncio.sleep(0.05)
+    # 1️⃣ LangGraph Agent 생성
+    agent, _, routing = await create_dynamic_agent(prompt)
+    print(f"Context Routing: {routing}")
 
-    final_text = " ".join(words)
-    final = {"text": final_text, "done": True}
-    yield f"data: {json.dumps(final)}\n\n"
+    # 2️⃣ Agent 실행 (스트림 모드)
+    inputs = {"messages": [{"role": "user", "content": prompt}]}
+    config = {
+        "configurable": {"thread_id": str(chat_room_id)},
+        "recursion_limit": 50
+    }
 
     try:
+        async for chunk in agent.astream(inputs, config=config, stream_mode="updates"):
+            if "messages" in chunk:
+                msg = chunk["messages"][-1].content
+                payload = {"text": msg, "progress": 1.0}
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            else:
+                yield f"data: {json.dumps({'debug': str(chunk)})}\n\n"
+
+        final_text = msg if "msg" in locals() else ""
         async with AsyncSessionFactory() as session:
             await crud_chat.create_ai_message(
                 db=session, content=final_text, chat_room_id=chat_room_id
             )
+
+        yield f"data: {json.dumps({'done': True})}\n\n"
+
     except Exception as e:
-        print(f"AI 메시지 저장 실패: {e}")
-        pass
+        yield f"data: {json.dumps({'error': str(e)})}\n\n"
 
 
 @router.post("/{chat_room_id}", tags=TAGS)

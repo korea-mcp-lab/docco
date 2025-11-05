@@ -6,6 +6,7 @@ import os
 
 ENV_MODE = os.getenv("ENV_MODE")  # dev, None 등
 print("ENV_MODE : ", ENV_MODE)
+
 class Settings(BaseSettings):
     # MySQL 필수
     MYSQL_HOST: str
@@ -13,6 +14,21 @@ class Settings(BaseSettings):
     MYSQL_DATABASE: str
     MYSQL_USER: str
     MYSQL_PASSWORD: str
+
+    OPENAI_API_KEY: str | None = None
+    OPENAI_API_BASE: str | None = None
+    OPENAI_MODEL: str | None = "gpt-5"
+
+    NOTION_API_KEY: str | None = None
+    GITHUB_API_TOKEN: str | None = None
+    SLACK_BOT_TOKEN: str | None = None
+    DEFAULT_SUMMARY_CHANNEL: str | None = None
+    DISCORD_WEBHOOK_URL: str | None = None
+
+    class Config:
+        env_file = ".env"
+        env_file_encoding = "utf-8"
+        extra = "ignore"
 
     # Redis HOST/PORT는 항상 필수
     REDIS_HOST: str
@@ -37,7 +53,6 @@ class Settings(BaseSettings):
             env_file = ".env"               # 기본 .env
         env_file_encoding = "utf-8"
 
-# 캐싱된 Settings 인스턴스를 반환하는 함수
 @lru_cache()
 def get_setting():
     settings = Settings()
@@ -49,4 +64,3 @@ def get_setting():
             raise ValueError(f"Missing Redis credentials in {ENV_MODE}: {missing}")
 
     return settings
-    
