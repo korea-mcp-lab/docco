@@ -159,7 +159,7 @@ async def callback(
         
         # 메인 페이지로 리다이렉트하면서 쿠키 설정
         # response = RedirectResponse(url="/teams", status_code=302)
-        response = RedirectResponse(url="http://localhost:5173", status_code=302)
+        response = RedirectResponse(url="http://localhost:5173/teams", status_code=302)
         
         # HttpOnly 쿠키로 토큰 저장 (XSS 공격 방지)
         response.set_cookie(
