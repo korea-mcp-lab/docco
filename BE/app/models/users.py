@@ -14,4 +14,4 @@ class User(Base):
     entRegn = Column(String(255), nullable=False)
     clss = Column(String(255), nullable=False)
     
-    teams = relationship("Team", secondary=user_team_association, back_populates="users", lazy="select")
+    teams = relationship("Team", secondary=user_team_association, back_populates="users", lazy="selectin")

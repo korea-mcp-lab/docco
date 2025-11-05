@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # 쿠키 설정
     COOKIE_SECURE: bool  # HTTPS에서만 전송 (개발 환경에서는 .env를 False로 설정)
     
+    # 초대 코드 설정
+    INVITE_CODE_EXPIRE_HOURS: int = 24  # 초대 코드 만료 시간 (시간 단위)
+    
     class Config:
         env_file = ".env"
 

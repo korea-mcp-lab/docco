@@ -1,0 +1,29 @@
+from pydantic import BaseModel
+from datetime import datetime
+
+
+class TeamBase(BaseModel):
+    teamCode: str
+    projectName: str
+    description: str | None = None
+
+
+class TeamCreate(TeamBase):
+    """팀 생성 요청 스키마"""
+    pass
+
+
+class TeamRead(TeamBase):
+    """팀 조회 응답 스키마"""
+    id: int
+    inviteCode: str
+    created_at: datetime | None = None
+
+    class Config:
+        from_attributes = True
+
+
+class TeamInviteUrl(BaseModel):
+    """팀 초대 URL 스키마"""
+    inviteUrl: str
+
