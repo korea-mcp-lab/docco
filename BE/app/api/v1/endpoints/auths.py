@@ -21,7 +21,7 @@ router = APIRouter(
 CLIENT_ID = "b4b8ad3b-3e30-4ea3-9ad8-68d7997e23b4"
 CLIENT_SECRET = "d93af774-561e-4421-a001-63bcf3ca9430"  # 발급받은 비밀키
 # ngrok 환경에서만 사용하는 리다이렉트 주소. ....free.dev 앞까지 전부 바꿔야함. (박심인)
-REDIRECT_URI = "https://tripp-hectographic-disgustedly.ngrok-free.dev/auths/login/callback"
+REDIRECT_URI = "https://logogrammatic-untunable-francesco.ngrok-free.dev/auths/login/callback"
 TOKEN_URL = "https://project.ssafy.com/ssafy/oauth2/token"
 USERINFO_URL = "https://project.ssafy.com/ssafy/resources/userInfo"
 AUTH_URL = "https://project.ssafy.com/oauth/sso-check"
