@@ -17,8 +17,8 @@ async def create_chat_room(db: AsyncSession, chat_in: ChatRoomCreate, user_id: i
     await db.refresh(db_chat_room)
     return db_chat_room
 
-async def get_chat_rooms_by_user(db: AsyncSession, user_id: int) -> List[ChatRoom]:
-    stmt = select(ChatRoom).where(ChatRoom.user_id == user_id).order_by(ChatRoom.created_at.desc())
+async def get_chat_rooms_by_user_and_team(db: AsyncSession, user_id: int, team_id: int) -> List[ChatRoom]:
+    stmt = select(ChatRoom).where(ChatRoom.user_id == user_id, ChatRoom.team_id == team_id).order_by(ChatRoom.created_at.desc())
     result = await db.execute(stmt)
     return result.scalars().all()
 

@@ -16,6 +16,7 @@ from app.agent_factory import create_dynamic_agent
 router = APIRouter()
 TAGS = ["Chat"]
 
+# 채팅방 생성
 @router.post(
     "/", 
     response_model=SuccessResponse[ChatRoomRead],
@@ -30,16 +31,23 @@ async def create_chat_room(
     db_room = await crud_chat.create_chat_room(db=db, chat_in=chat_in, user_id=current_user.id)
     return {"data": db_room}
 
+# 채팅 리스트 조회
 @router.get(
     "/list", 
     response_model=SuccessResponse[List[ChatRoomRead]],
     tags=TAGS
 )
 async def list_chat_rooms(
+    team_id: int,
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    rooms = await crud_chat.get_chat_rooms_by_user(db=db, user_id=current_user.id)
+    rooms = await crud_chat.get_chat_rooms_by_user_and_team(
+        db=db, 
+        user_id=current_user.id,
+        team_id=team_id
+    )
+
     return {"data": rooms}
 
 
