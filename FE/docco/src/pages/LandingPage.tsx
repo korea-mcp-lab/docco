@@ -4,6 +4,7 @@ import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import Card from '../components/common/Card';
 import logoImg from '../assets/logo.png';
+import { ssafyLogin } from '../api/auth';
 
 export default function LandingPage() {
   const navigate = useNavigate();
@@ -22,6 +23,11 @@ export default function LandingPage() {
       setLoading(false);
       navigate('/teams');
     }, 1500);
+  };
+
+  const handleSsafyLogin = () => {
+    // OAuth 로그인 페이지로 리다이렉트
+    ssafyLogin();
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -111,6 +117,26 @@ export default function LandingPage() {
                   loading={loading}
                 >
                   로그인
+                </Button>
+
+                <div className="relative my-6">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-gray-300"></div>
+                  </div>
+                  <div className="relative flex justify-center text-sm">
+                    <span className="px-2 bg-white text-gray-500">또는</span>
+                  </div>
+                </div>
+
+                <Button 
+                  type="button"
+                  variant="outline"
+                  className="w-full" 
+                  size="lg"
+                  onClick={handleSsafyLogin}
+                >
+                  <i className="ri-building-line mr-2"></i>
+                  SSAFY LOGIN
                 </Button>
               </form>
             </Card>

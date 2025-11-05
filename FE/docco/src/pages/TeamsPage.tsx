@@ -1,22 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Card from '../components/common/Card';
 import CreateTeamModal from '../components/teams/CreateTeamModal';
 import TeamCreatedModal from '../components/teams/TeamCreatedModal';
 import type { TeamFormData } from '../components/teams/CreateTeamModal';
-
-interface Team {
-  id: string;
-  name: string;
-  project: string;
-  description: string;
-  memberCount: number;
-  duration: string;
-  status: '활성' | '비활성';
-  role: 'Developer' | 'Lead Developer' | 'Member' | 'Collaborator';
-  roleColor: string;
-}
+import { getMyTeams, createTeam, type Team as ApiTeam } from '../api/teams';
+import { formatTimeAgo } from '../utils/dateFormat';
 
 export default function TeamsPage() {
   const navigate = useNavigate();
@@ -24,61 +14,35 @@ export default function TeamsPage() {
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [newTeamCode, setNewTeamCode] = useState('');
   const [newTeamId, setNewTeamId] = useState('');
+  const [teams, setTeams] = useState<ApiTeam[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const user = {
     name: '김개발',
     avatar: ''
   };
 
-  // 샘플 팀 데이터
-  const teams: Team[] = [
-    {
-      id: '1',
-      name: 'Frontend Team',
-      project: 'DocAgent 프로젝트',
-      description: 'React 기반 문서 관리 시스템 개발',
-      memberCount: 5,
-      duration: '2시간 전',
-      status: '활성',
-      role: 'Developer',
-      roleColor: 'bg-blue-100 text-blue-700'
-    },
-    {
-      id: '2',
-      name: 'Backend Team',
-      project: 'API 서버 개발',
-      description: 'Node.js 기반 RESTful API 서버 구축',
-      memberCount: 4,
-      duration: '1일 전',
-      status: '활성',
-      role: 'Lead Developer',
-      roleColor: 'bg-purple-100 text-purple-700'
-    },
-    {
-      id: '3',
-      name: 'DevOps Team',
-      project: '인프라 구축',
-      description: 'AWS 기반 클라우드 인프라 설계 및 구축',
-      memberCount: 3,
-      duration: '3일 전',
-      status: '비활성',
-      role: 'Member',
-      roleColor: 'bg-green-100 text-green-700'
-    },
-    {
-      id: '4',
-      name: 'Design Team',
-      project: 'UI/UX 디자인',
-      description: '사용자 경험 개선을 위한 디자인 시스템 구축',
-      memberCount: 6,
-      duration: '5일 전',
-      status: '활성',
-      role: 'Collaborator',
-      roleColor: 'bg-orange-100 text-orange-700'
-    }
-  ];
+  // API로 팀 목록 가져오기
+  useEffect(() => {
+    const fetchTeams = async () => {
+      try {
+        setLoading(true);
+        const data = await getMyTeams();
+        setTeams(data);
+        setError(null);
+      } catch (err) {
+        console.error('팀 목록을 불러오는데 실패했습니다:', err);
+        setError('팀 목록을 불러오는데 실패했습니다.');
+      } finally {
+        setLoading(false);
+      }
+    };
 
-  const handleTeamClick = (teamId: string) => {
+    fetchTeams();
+  }, []);
+
+  const handleTeamClick = (teamId: number) => {
     navigate(`/docco/${teamId}`);
   };
 
@@ -90,23 +54,38 @@ export default function TeamsPage() {
     setIsCreateModalOpen(false);
   };
 
-  const handleSubmitTeam = (teamData: TeamFormData) => {
-    // TODO: API 호출하여 팀 생성
-    console.log('팀 생성:', teamData);
-    
-    // 임시 팀 코드 생성 (실제로는 서버에서 받아옴)
-    const generatedTeamCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const generatedTeamId = Math.random().toString(36).substring(2, 10);
-    
-    setNewTeamCode(generatedTeamCode);
-    setNewTeamId(generatedTeamId);
-    setIsCreateModalOpen(false);
-    setIsSuccessModalOpen(true);
+  const handleSubmitTeam = async (teamData: TeamFormData) => {
+    try {
+      setLoading(true);
+      
+      // API 호출하여 팀 생성
+      const newTeam = await createTeam(
+        teamData.teamCode,
+        teamData.projectName,
+        teamData.description || undefined
+      );
+      
+      // 성공 모달 표시
+      setNewTeamCode(teamData.teamCode);
+      setNewTeamId(String(newTeam.teamId));
+      setIsCreateModalOpen(false);
+      setIsSuccessModalOpen(true);
+      
+      // 팀 목록 새로고침
+      const updatedTeams = await getMyTeams();
+      setTeams(updatedTeams);
+      setError(null);
+    } catch (err) {
+      console.error('팀 생성 실패:', err);
+      setError('팀 생성에 실패했습니다. 다시 시도해주세요.');
+      setIsCreateModalOpen(false);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleCloseSuccessModal = () => {
     setIsSuccessModalOpen(false);
-    // 팀 목록을 갱신할 수도 있음
   };
 
   const handleGoToDashboard = () => {
@@ -153,59 +132,69 @@ export default function TeamsPage() {
               </button>
             </Card>
 
+            {/* 로딩 상태 */}
+            {loading && (
+              <div className="col-span-full flex items-center justify-center py-12">
+                <i className="ri-loader-4-line animate-spin text-4xl text-primary"></i>
+              </div>
+            )}
+
+            {/* 에러 상태 */}
+            {error && !loading && (
+              <div className="col-span-full flex flex-col items-center justify-center py-12">
+                <i className="ri-error-warning-line text-4xl text-red-500 mb-2"></i>
+                <p className="text-red-600">{error}</p>
+              </div>
+            )}
+
             {/* 팀 카드들 */}
-            {teams.map((team) => (
+            {!loading && !error && teams.map((team) => (
               <Card 
-                key={team.id}
+                key={team.teamId}
                 className="flex flex-col min-h-[280px] cursor-pointer hover:shadow-lg transition-all hover:scale-[1.02]"
                 padding="none"
-                onClick={() => handleTeamClick(team.id)}
+                onClick={() => handleTeamClick(team.teamId)}
               >
                 <div className="p-6 flex flex-col h-full">
                   {/* 팀 카드 헤더 */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex-1">
                       <h3 className="text-xl font-bold text-gray-900 mb-1">
-                        {team.name}
+                        {team.teamName}
                       </h3>
-                      <p className="text-sm text-gray-600">{team.project}</p>
+                      <p className="text-sm text-gray-600">
+                        {team.description || '팀 설명이 없습니다'}
+                      </p>
                     </div>
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                      team.status === '활성' 
-                        ? 'bg-green-100 text-green-700' 
-                        : 'bg-gray-100 text-gray-700'
-                    }`}>
-                      {team.status}
+                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">
+                      활성
                     </span>
                   </div>
 
                   {/* 설명 */}
                   <p className="text-gray-600 text-sm mb-4 flex-1">
-                    {team.description}
+                    팀 ID: {team.teamId}
                   </p>
 
                   {/* 정보 */}
                   <div className="flex items-center gap-4 text-sm text-gray-500">
                     <div className="flex items-center gap-1">
-                      <i className="ri-group-line"></i>
-                      <span>{team.memberCount}명</span>
-                    </div>
-                    <div className="flex items-center gap-1">
                       <i className="ri-time-line"></i>
-                      <span>{team.duration}</span>
+                      <span>{formatTimeAgo(team.createdAt)}</span>
                     </div>
                   </div>
-
-                  {/* 역할 */}
-                  {/* <div className="flex items-center justify-between">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${team.roleColor}`}>
-                      {team.role}
-                    </span>
-                    <i className="ri-arrow-right-line text-gray-400 text-xl"></i>
-                  </div> */}
                 </div>
               </Card>
             ))}
+
+            {/* 팀이 없을 때 */}
+            {!loading && !error && teams.length === 0 && (
+              <div className="col-span-full flex flex-col items-center justify-center py-12 text-gray-500">
+                <i className="ri-team-line text-5xl mb-4"></i>
+                <p className="text-lg">아직 속한 팀이 없습니다</p>
+                <p className="text-sm">새 팀을 만들어보세요!</p>
+              </div>
+            )}
           </div>
         </div>
       </main>

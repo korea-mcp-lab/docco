@@ -8,14 +8,14 @@ interface CreateTeamModalProps {
 }
 
 export interface TeamFormData {
-  teamName: string;
+  teamCode: string;
   projectName: string;
   description: string;
 }
 
 export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTeamModalProps) {
   const [formData, setFormData] = useState<TeamFormData>({
-    teamName: '',
+    teamCode: '',
     projectName: '',
     description: ''
   });
@@ -27,7 +27,7 @@ export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTea
     onSubmit(formData);
     // 폼 초기화
     setFormData({
-      teamName: '',
+      teamCode: '',
       projectName: '',
       description: ''
     });
@@ -36,7 +36,7 @@ export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTea
   const handleCancel = () => {
     // 폼 초기화
     setFormData({
-      teamName: '',
+      teamCode: '',
       projectName: '',
       description: ''
     });
@@ -69,20 +69,21 @@ export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTea
         {/* 모달 폼 */}
         <form onSubmit={handleSubmit} className="px-8 pb-8">
           <div className="space-y-5">
-            {/* 팀 이름 */}
+            {/* 팀 코드 (팀 이름) */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                팀 이름 <span className="text-red-500">*</span>
+                팀 코드 <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
-                name="teamName"
-                value={formData.teamName}
+                name="teamCode"
+                value={formData.teamCode}
                 onChange={handleChange}
-                placeholder="예: Frontend Team"
+                placeholder="예: SSAFY-A404"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                 required
               />
+              <p className="mt-1 text-sm text-gray-500">팀을 식별할 고유한 코드를 입력하세요</p>
             </div>
 
             {/* 프로젝트 이름 */}
