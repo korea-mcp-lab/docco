@@ -12,8 +12,7 @@ export interface LoginResponse {
 
 // SSAFY 로그인 - OAuth 리다이렉트 방식
 export const ssafyLogin = (): void => {
-  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-  window.location.href = `${API_BASE_URL}/api/v1/auths/login`;
+  window.location.href = 'https://k13a404.p.ssafy.io/api/v1/auths/login';
 };
 
 // 일반 로그인 API (필요한 경우)
