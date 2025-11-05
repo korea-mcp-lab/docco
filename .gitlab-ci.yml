@@ -25,7 +25,7 @@ backend-deploy:
         --name $CONTAINER_NAME \
         -p 8001:8000 \
         -e ENV=dev \
-        -v /home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:/home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:ro
+        -v /home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:/home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:ro \
         --env-file /home/ubuntu/infra/.env.dev \
         $IMAGE_NAME
 
