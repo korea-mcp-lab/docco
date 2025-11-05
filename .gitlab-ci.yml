@@ -19,8 +19,8 @@ backend-deploy:
     - echo $ENV_MODE
     - cd BE
     - docker build -t $IMAGE_NAME .
+    - docker rm -f $CONTAINER_NAME || true
     - |
-      docker rm -f $CONTAINER_NAME || true
       docker run -d \
         --name $CONTAINER_NAME \
         -p 8001:8000 \
