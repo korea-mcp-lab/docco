@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 
 interface Team {
   id: string;
@@ -18,7 +18,17 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [showTeamDropdown, setShowTeamDropdown] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { teamId } = useParams();
+
+  // URL 쿼리 파라미터에서 type 읽어서 선택된 문서 타입 업데이트
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const typeParam = params.get('type');
+    if (typeParam) {
+      setSelectedDocType(typeParam);
+    }
+  }, [location.search]);
 
   // 샘플 팀 데이터 (실제로는 API에서 가져와야 함)
   const teams: Team[] = [
@@ -165,6 +175,12 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
                   onClick={() => {
                     setSelectedDocType(type.id);
                     onDocumentTypeSelect?.(type.id);
+                    // URL 업데이트
+                    if (type.id === 'all') {
+                      navigate(`/docco/${teamId}`);
+                    } else {
+                      navigate(`/docco/${teamId}?type=${type.id}`);
+                    }
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 text-sm rounded-lg transition-colors cursor-pointer ${
                     selectedDocType === type.id

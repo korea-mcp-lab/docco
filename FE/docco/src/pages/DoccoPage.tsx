@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
 import DashboardOverview from '../components/docco/DashboardOverview';
@@ -6,9 +7,20 @@ import DocumentView from '../components/docco/DocumentView';
 import ChatView from '../components/docco/ChatView';
 
 export default function DoccoPage() {
+  const location = useLocation();
   const [mode, setMode] = useState<'documents' | 'chat'>('documents');
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  
+  // URL 쿼리 파라미터에서 type 읽기
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const typeParam = params.get('type');
+    if (typeParam) {
+      setMode('documents');
+      setSelectedDocType(typeParam);
+    }
+  }, [location.search]);
   
   const user = {
     name: '김개발',

@@ -3,6 +3,7 @@ import TeamsPage from "../pages/TeamsPage";
 import DoccoPage from "../pages/DoccoPage";
 import ProfilePage from "../pages/ProfilePage";
 import TeamSettingsPage from "../pages/TeamSettingsPage";
+import DocumentDetailPage from "../pages/DocumentDetailPage";
 
 export const routes = [
     {
@@ -16,6 +17,10 @@ export const routes = [
     {
         path: "/docco/:teamId",
         element: <DoccoPage />,
+    },
+    {
+        path: "/docco/:teamId/:documentType/:documentId",
+        element: <DocumentDetailPage />,
     },
     {
         path: "/profile",

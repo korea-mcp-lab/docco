@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Input from '../common/Input';
@@ -9,6 +10,8 @@ interface DocumentViewProps {
 }
 
 export default function DocumentView({ documentType }: DocumentViewProps) {
+  const navigate = useNavigate();
+  const { teamId } = useParams();
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -91,6 +94,10 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
     doc.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
+  const handleDocumentClick = (documentId: string, docType: string) => {
+    navigate(`/docco/${teamId}/${docType}/${documentId}`);
+  };
+
   return (
     <div className="p-6 space-y-6">
       {/* 문서 타입별 헤더 */}
@@ -156,7 +163,7 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
       {viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredDocuments.map((doc) => (
-            <Card key={doc.id} hover>
+            <Card key={doc.id} hover onClick={() => handleDocumentClick(doc.id, doc.type)} className="cursor-pointer">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center space-x-2">
                   <i className={`${getTypeIcon(doc.type)} text-gray-600`}></i>
@@ -187,7 +194,11 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
         <Card padding="none">
           <div className="divide-y divide-gray-200">
             {filteredDocuments.map((doc) => (
-              <div key={doc.id} className="p-6 hover:bg-gray-50 cursor-pointer">
+              <div 
+                key={doc.id} 
+                className="p-6 hover:bg-gray-50 cursor-pointer"
+                onClick={() => handleDocumentClick(doc.id, doc.type)}
+              >
                 <div className="flex items-center justify-between">
                   <div className="flex-1">
                     <div className="flex items-center space-x-3 mb-2">
