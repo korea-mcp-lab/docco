@@ -5,7 +5,7 @@ from app.db.base_class import Base
 class ChatRoom(Base):
     __tablename__ = "chat_room"
 
-    _id = Column(Integer, primary_key=True, autoincrement=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
 
     title = Column(String(255), nullable=True, default="New Chat")
     user_id = Column(Integer, nullable=False, index=True)

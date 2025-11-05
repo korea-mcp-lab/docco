@@ -1,16 +1,14 @@
 from pydantic import BaseModel
 from datetime import datetime
 
-class ChatRoomBase(BaseModel):
-    title: str | None = "New Chat"
-
 class ChatRoomCreate(BaseModel):
     team_id: int
     title: str | None = "New Chat"
 
-class ChatRoomRead(ChatRoomBase):
+class ChatRoomRead(BaseModel):
     id: int
     team_id: int
+    title: str | None = "New Chat"
     created_at: datetime
 
     class Config:

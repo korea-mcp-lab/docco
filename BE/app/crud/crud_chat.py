@@ -6,10 +6,10 @@ from app.models.chatrooms import ChatRoom
 from app.models.messages import Message
 from app.schemas.chatrooms import ChatRoomCreate, MessageCreate
 
-async def create_chat_room(db: AsyncSession, chat_in: ChatRoomCreate) -> ChatRoom:
+async def create_chat_room(db: AsyncSession, chat_in: ChatRoomCreate, user_id: int) -> ChatRoom:
     db_chat_room = ChatRoom(
         title=chat_in.title, 
-        user_id=chat_in.user_id, 
+        user_id=user_id, 
         team_id=chat_in.team_id
     )
     db.add(db_chat_room)
@@ -17,8 +17,8 @@ async def create_chat_room(db: AsyncSession, chat_in: ChatRoomCreate) -> ChatRoo
     await db.refresh(db_chat_room)
     return db_chat_room
 
-async def get_chat_rooms_by_user(db: AsyncSession, user_id: int) -> List[ChatRoom]:
-    stmt = select(ChatRoom).where(ChatRoom.user_id == user_id).order_by(ChatRoom.created_at.desc())
+async def get_chat_rooms_by_user_and_team(db: AsyncSession, user_id: int, team_id: int) -> List[ChatRoom]:
+    stmt = select(ChatRoom).where(ChatRoom.user_id == user_id, ChatRoom.team_id == team_id).order_by(ChatRoom.created_at.desc())
     result = await db.execute(stmt)
     return result.scalars().all()
 
@@ -48,10 +48,10 @@ async def get_messages_by_chatroom(db: AsyncSession, chat_room_id: int) -> List[
     result = await db.execute(stmt)
     return result.scalars().all()
 
-async def create_user_message(db: AsyncSession, message_in: MessageCreate, chat_room_id: int) -> Message:
+async def create_user_message(db: AsyncSession, message_in: MessageCreate, chat_room_id: int, user_id: int) -> Message:
     db_msg = Message(
         chat_room_id=chat_room_id, 
-        user_id=message_in.user_id, 
+        user_id=user_id, 
         content=message_in.content, 
         role="user"
     )

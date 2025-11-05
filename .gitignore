@@ -186,3 +186,6 @@ pyvenv.cfg
 pip-selfcheck.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python,venv
+BE/.env.dev
+BE/.env.local
+BE/SUPERAPP-User-S13P31A404-Key.pem
