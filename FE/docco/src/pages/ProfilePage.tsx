@@ -1,5 +1,6 @@
 import Header from '../components/layout/Header';
 import Card from '../components/common/Card';
+import { useParams } from 'react-router-dom';
 
 export default function ProfilePage() {
   // 사용자 데이터 (예시)
@@ -7,13 +8,13 @@ export default function ProfilePage() {
     name: '김개발',
     email: 'kim.dev@example.com'
   };
+  const { teamId } = useParams();
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Header 
         user={userData}
-        onProfileClick={() => {}}
-        onLogout={() => {}}
+        teamId={teamId}
       />
       
       {/* 마이페이지 헤더 */}
