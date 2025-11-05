@@ -12,7 +12,6 @@ from app.core import error_handlers
 
 from app.core.config import get_setting
 
-from BE.app.core.ssh_connection import LOCAL_BIND_HOST
 
 settings = get_setting()
 tunnel = None  # 전역 SSH 터널 변수
@@ -27,10 +26,10 @@ async def lifespan(app: FastAPI):
         ssh_username=settings.SSH_USER,
         ssh_pkey=settings.SSH_KEY_PATH,
         remote_bind_address=(settings.RDS_ENDPOINT, settings.RDS_PORT),
-        local_bind_address=(LOCAL_BIND_HOST, settings.LOCAL_BIND_PORT)
+        local_bind_address=(settings.LOCAL_BIND_HOST, settings.LOCAL_BIND_PORT)
     )
     tunnel.start()
-    print(f"[SSH] 터널 연결 완료 → {LOCAL_BIND_HOST}:{settings.LOCAL_BIND_PORT}")
+    print(f"[SSH] 터널 연결 완료 → {settings.LOCAL_BIND_HOST}:{settings.LOCAL_BIND_PORT}")
 
     async with db_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all) 
