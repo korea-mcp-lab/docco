@@ -19,13 +19,13 @@ backend-deploy:
     - echo $ENV_MODE
     - cd BE
     - docker build -t $IMAGE_NAME .
+    - docker rm -f $CONTAINER_NAME || true
     - |
-      docker rm -f $CONTAINER_NAME || true
       docker run -d \
         --name $CONTAINER_NAME \
         -p 8001:8000 \
         -e ENV=dev \
-        -v /home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:/home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:ro
+        -v /home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:/home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:ro \
         --env-file /home/ubuntu/infra/.env.dev \
         $IMAGE_NAME
 
