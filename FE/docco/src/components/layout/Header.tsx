@@ -17,7 +17,7 @@ export default function Header({ user }: HeaderProps) {
   const navigate = useNavigate();
 
   const handleLogoClick = () => {
-    navigate('/main');
+    navigate('/teams');
   }
 
   const handleProfileClick = () => {

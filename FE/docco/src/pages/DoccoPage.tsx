@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
-import DashboardOverview from '../components/main/DashboardOverview';
-import DocumentView from '../components/main/DocumentView';
-import ChatView from '../components/main/ChatView';
+import DashboardOverview from '../components/docco/DashboardOverview';
+import DocumentView from '../components/docco/DocumentView';
+import ChatView from '../components/docco/ChatView';
 
-export default function Main() {
+export default function DoccoPage() {
   const [mode, setMode] = useState<'documents' | 'chat'>('documents');
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
