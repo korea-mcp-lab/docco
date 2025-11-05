@@ -22,7 +22,8 @@ AsyncSessionFactory = sessionmaker(
     bind=db_engine, 
     class_=AsyncSession, 
     autocommit=False, 
-    autoflush=False
+    autoflush=False,
+    expire_on_commit=False, # 매우매우 중요한 녀석
 )
 
 async def get_db_session():

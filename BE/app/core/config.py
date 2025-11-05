@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     # Redis
     REDIS_HOST: str
     REDIS_PORT: int
+
+    # Redis USER/PASSWORD는 Optional, ENV_MODE=dev일 때만 체크
     REDIS_USER: Optional[str] = None
     REDIS_PASSWORD: Optional[str] = None
 
@@ -24,9 +26,6 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str
     JWT_ACCESS_TOKEN_EXPIRE_HOURS: int
-
-    # Cookie
-    COOKIE_SECURE: bool
 
     # SSH
     SSH_HOST: str
@@ -37,6 +36,31 @@ class Settings(BaseSettings):
     RDS_PORT: int
     LOCAL_BIND_PORT: int
     LOCAL_BIND_HOST: str
+
+    # 쿠키 설정
+    COOKIE_SECURE: bool  # HTTPS에서만 전송 (개발 환경에서는 .env를 False로 설정)
+
+    # 초대 코드 설정
+    INVITE_CODE_EXPIRE_HOURS: int = 24  # 초대 코드 만료 시간 (시간 단위)
+
+    OPENAI_API_KEY: str | None = None
+    OPENAI_API_BASE: str | None = None
+    OPENAI_MODEL: str | None = "gpt-5"
+
+    NOTION_API_KEY: str | None = None
+    GITHUB_API_TOKEN: str | None = None
+    SLACK_BOT_TOKEN: str | None = None
+    DEFAULT_SUMMARY_CHANNEL: str | None = None
+    DISCORD_WEBHOOK_URL: str | None = None
+
+    SSAFY_CLIENT_ID: str
+    SSAFY_CLIENT_SECRET: str
+    SSAFY_REDIRECT_URI: str
+    SSAFY_TOKEN_URL: str
+    SSAFY_USERINFO_URL: str
+    SSAFY_AUTH_URL: str
+    SSAFY_USER_API_BASE: str
+    SSAFY_API_KEY: str
 
     class Config:
         env_file = f".env.{ENV}"
