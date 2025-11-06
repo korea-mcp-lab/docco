@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, HTTPException
+from fastapi import APIRouter, Depends, Request, HTTPException, status
 from fastapi.responses import RedirectResponse, JSONResponse
 from urllib.parse import urlencode
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,8 @@ from app.core.jwt_utils import create_access_token
 from app.core.redis_client import get_redis_client
 from app.core.config import get_setting
 from app.core.auth import get_current_user
+from app.schemas.response import SuccessResponse
+from app.schemas.auths import UserRead, LogoutResponse
     
 settings = get_setting()
 
@@ -166,8 +168,16 @@ async def callback(
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 
-@router.post("/logout")
-@router.get("/logout")
+@router.post(
+    "/logout",
+    response_model=SuccessResponse[LogoutResponse],
+    tags=["auths"]
+)
+@router.get(
+    "/logout",
+    response_model=SuccessResponse[LogoutResponse],
+    tags=["auths"]
+)
 async def logout(
     current_user = Depends(get_current_user)
 ):
@@ -178,22 +188,23 @@ async def logout(
     redis_key = current_user.userId
     await redis_client.delete(redis_key)
     
-    return JSONResponse(content={"message": "로그아웃되었습니다."})
+    logout_response = LogoutResponse(message="로그아웃되었습니다.")
+    return {"data": logout_response}
 
 
-# 4️⃣ 유저 정보 확인 (보호된 엔드포인트 예시)
-@router.get("/user_info")
-async def user_info(request: Request):
-    auth_header = request.headers.get("Authorization")
-    if not auth_header:
-        raise HTTPException(status_code=401, detail="Missing Authorization header")
-
-    token = auth_header.replace("Bearer ", "")
-    async with httpx.AsyncClient() as client:
-        res = await client.get(
-            SSAFY_USERINFO_URL,
-            headers={"Authorization": f"Bearer {token}"}
-        )
-        if res.status_code != 200:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return res.json()
+# 4️⃣ 유저 정보 확인 (보호된 엔드포인트)
+@router.get(
+    "/user_info",
+    response_model=SuccessResponse[UserRead],
+    tags=["auths"]
+)
+async def user_info(
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
+):
+    """현재 로그인한 사용자 정보 조회"""
+    user_data = UserRead(
+        name=current_user.name,
+        email=current_user.email
+    )
+    return {"data": user_data}
