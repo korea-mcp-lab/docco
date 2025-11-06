@@ -9,12 +9,6 @@ import { getServiceInfo } from '../utils/serviceUtils';
 export default function TeamSettingsPage() {
   const { teamId } = useParams();
 
-  // 사용자 데이터
-  const userData = {
-    name: '김개발',
-    email: 'kim.dev@example.com'
-  };
-
   // 팀 설정 데이터
   const [teamData, setTeamData] = useState({
     teamName: 'Frontend Team',
@@ -135,7 +129,6 @@ export default function TeamSettingsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Header 
-        user={userData}
         teamId={teamId}
       />
       
