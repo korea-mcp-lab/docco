@@ -6,7 +6,7 @@ import enum
 class TokenSource(enum.Enum):
     NOTION = "notion"
     MATTERMOST = "mattermost"
-    GITLAB = "gitlab"
+    GITHUB = "github"
 
 class Token(Base):
     __tablename__ = "token"
