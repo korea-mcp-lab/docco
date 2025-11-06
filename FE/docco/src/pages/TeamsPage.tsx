@@ -5,23 +5,17 @@ import Card from '../components/common/Card';
 import CreateTeamModal from '../components/teams/CreateTeamModal';
 import TeamCreatedModal from '../components/teams/TeamCreatedModal';
 import type { TeamFormData } from '../components/teams/CreateTeamModal';
-import { getMyTeams, createTeam, type Team as ApiTeam } from '../api/teams';
-import { formatTimeAgo } from '../utils/dateFormat';
+import { getMyTeams, createTeam, createTeamInviteUrl, type Team as ApiTeam } from '../api/teams';
 
 export default function TeamsPage() {
   const navigate = useNavigate();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
-  const [newTeamCode, setNewTeamCode] = useState('');
+  const [inviteUrl, setInviteUrl] = useState('');
   const [newTeamId, setNewTeamId] = useState('');
   const [teams, setTeams] = useState<ApiTeam[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const user = {
-    name: '김개발',
-    avatar: ''
-  };
 
   // API로 팀 목록 가져오기
   useEffect(() => {
@@ -58,25 +52,35 @@ export default function TeamsPage() {
     try {
       setLoading(true);
       
-      // API 호출하여 팀 생성
+      // 1. API 호출하여 팀 생성
       const newTeam = await createTeam(
         teamData.teamCode,
         teamData.projectName,
         teamData.description || undefined
       );
+      console.log('✅ 팀 생성 완료:', newTeam);
       
-      // 성공 모달 표시
-      setNewTeamCode(teamData.teamCode);
+      // 2. 팀 생성 후 초대 URL 생성
+      try {
+        const newInviteUrl = await createTeamInviteUrl(newTeam.id);
+        console.log('✅ 초대 URL 생성 완료:', newInviteUrl);
+        setInviteUrl(newInviteUrl);
+      } catch (inviteError) {
+        console.warn('⚠️ 초대 URL 생성 실패 (팀은 생성됨):', inviteError);
+        setInviteUrl(''); // 실패 시 빈 문자열
+      }
+      
+      // 3. 성공 모달 표시
       setNewTeamId(String(newTeam.id));
       setIsCreateModalOpen(false);
       setIsSuccessModalOpen(true);
       
-      // 팀 목록 새로고침
+      // 4. 팀 목록 새로고침
       const updatedTeams = await getMyTeams();
       setTeams(updatedTeams);
       setError(null);
     } catch (err) {
-      console.error('팀 생성 실패:', err);
+      console.error('❌ 팀 생성 실패:', err);
       setError('팀 생성에 실패했습니다. 다시 시도해주세요.');
       setIsCreateModalOpen(false);
     } finally {
@@ -95,9 +99,7 @@ export default function TeamsPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50">
-      <Header 
-        user={user}
-      />
+      <Header />
       
       <main className="flex-1 px-8 py-12">
         <div className="max-w-7xl mx-auto">
@@ -113,7 +115,7 @@ export default function TeamsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* 새 팀 만들기 카드 */}
             <Card 
-              className="flex flex-col items-center justify-center min-h-[280px] cursor-pointer hover:shadow-lg transition-shadow border-2 border-dashed border-gray-300 hover:border-primary"
+              className="flex flex-col items-center justify-center min-h-[220px] cursor-pointer hover:shadow-lg transition-shadow border-2 border-dashed border-gray-300 hover:border-primary"
               padding="none"
             >
               <button
@@ -149,7 +151,7 @@ export default function TeamsPage() {
             {!loading && !error && teams.map((team) => (
               <Card 
                 key={team.id}
-                className="flex flex-col min-h-[280px] cursor-pointer hover:shadow-lg transition-all hover:scale-[1.02]"
+                className="flex flex-col min-h-[220px] cursor-pointer hover:shadow-lg transition-all hover:scale-[1.02]"
                 padding="none"
                 onClick={() => handleTeamClick(team.id)}
               >
@@ -170,35 +172,12 @@ export default function TeamsPage() {
                   </div>
 
                   {/* 설명 */}
-                  <p className="text-gray-600 text-sm mb-4 flex-1">
+                  <p className="text-gray-600 text-sm mb-3 line-clamp-2">
                     {team.description || '팀 설명이 없습니다'}
                   </p>
-
-                  {/* 정보 */}
-                  <div className="flex items-center gap-4 text-sm text-gray-500">
-                    <div className="flex items-center gap-1">
-                      <i className="ri-key-line"></i>
-                      <span>초대코드: {team.inviteCode}</span>
-                    </div>
-                    {team.createdAt && (
-                      <div className="flex items-center gap-1">
-                        <i className="ri-time-line"></i>
-                        <span>{formatTimeAgo(team.createdAt)}</span>
-                      </div>
-                    )}
-                  </div>
                 </div>
               </Card>
             ))}
-
-            {/* 팀이 없을 때 */}
-            {!loading && !error && teams.length === 0 && (
-              <div className="col-span-full flex flex-col items-center justify-center py-12 text-gray-500">
-                <i className="ri-team-line text-5xl mb-4"></i>
-                <p className="text-lg">아직 속한 팀이 없습니다</p>
-                <p className="text-sm">새 팀을 만들어보세요!</p>
-              </div>
-            )}
           </div>
         </div>
       </main>
@@ -213,7 +192,7 @@ export default function TeamsPage() {
       {/* 팀 생성 완료 모달 */}
       <TeamCreatedModal 
         isOpen={isSuccessModalOpen}
-        teamCode={newTeamCode}
+        inviteUrl={inviteUrl}
         onClose={handleCloseSuccessModal}
         onGoToDashboard={handleGoToDashboard}
       />

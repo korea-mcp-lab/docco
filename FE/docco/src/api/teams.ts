@@ -1,6 +1,6 @@
 import apiClient from './config';
 
-// 팀 인터페이스 (API 응답 구조에 맞춤)
+// 팀 인터페이스
 export interface Team {
   id: number;              // 팀 ID
   teamCode: string;        // 팀 코드 (팀 이름)
@@ -55,6 +55,25 @@ export const createTeam = async (
     return response.data.data;
   } catch (error) {
     console.error('팀 생성 실패:', error);
+    throw error;
+  }
+};
+
+// 팀 초대 URL 생성 요청 인터페이스
+export interface InviteUrlResponse {
+  status: string;
+  data: {
+    inviteUrl: string;
+  };
+}
+
+// 팀 초대 URL 생성
+export const createTeamInviteUrl = async (teamId: number): Promise<string> => {
+  try {
+    const response = await apiClient.post<InviteUrlResponse>(`/api/v1/teams/${teamId}/invite-url`);
+    return response.data.data.inviteUrl;
+  } catch (error) {
+    console.error('초대 URL 생성 실패:', error);
     throw error;
   }
 };
