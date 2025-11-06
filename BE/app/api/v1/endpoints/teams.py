@@ -64,6 +64,27 @@ async def create_team(
     return {"data": db_team}
 
 
+@router.get(
+    "/join/{invite_code}",
+    response_model=SuccessResponse[TeamRead],
+    tags=TAGS
+)
+async def get_team_by_invite_code(
+    invite_code: str,
+    db: AsyncSession = Depends(get_db_session)
+):
+    """초대 코드로 팀 정보 조회"""
+    # 초대 코드로 팀 조회
+    db_team = await crud_team.get_team_by_invite_code(db, invite_code)
+    if not db_team:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="유효하지 않은 초대 코드입니다."
+        )
+
+    return {"data": db_team}
+
+
 @router.post(
     "/join/{invite_code}",
     response_model=SuccessResponse[TeamRead],
