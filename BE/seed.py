@@ -32,8 +32,7 @@ dummy_teams = [
 ]
 
 # ===============================
-# 2. Document 더미 데이터
-# (team_id 1: 20개, team_id 2: 10개)
+# 2. Document 더미 데이터 (영문 Enum 값으로 수정됨)
 # ===============================
 dummy_documents = [
     # --- Team ID: 1 (20개) ---
@@ -42,8 +41,8 @@ dummy_documents = [
         "content": "이번 주 주요 안건: RAG 시스템 배포 일정 논의, 4분기 OKR 중간 점검...",
         "source_url": "https://www.notion.so/team1-weekly-meeting-251101",
         "source_type": "Notion",
-        "category": "회의록",
-        "status": "완료",
+        "category": "meeting_minutes",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -51,8 +50,8 @@ dummy_documents = [
         "content": "도큐셰어 기능 MVP 스펙 정의. (회의록 작성 중)",
         "source_url": "https://www.notion.so/team1-docushare-planning-251103",
         "source_type": "Notion",
-        "category": "회의록",
-        "status": "수정중",
+        "category": "meeting_minutes",
+        "status": "editing",
         "team_id": 1
     },
     {
@@ -60,8 +59,8 @@ dummy_documents = [
         "content": "MSA 전환 관련 논의. API Gateway 도입 검토. (회의록 초안)",
         "source_url": "https://www.notion.so/team1-backend-review-251105",
         "source_type": "Notion",
-        "category": "회의록",
-        "status": "초안",
+        "category": "meeting_minutes",
+        "status": "draft",
         "team_id": 1
     },
     {
@@ -69,8 +68,8 @@ dummy_documents = [
         "content": "Keep: ... Problem: ... Try: ...",
         "source_url": "https://www.notion.so/team1-q3-retrospect-251001",
         "source_type": "Notion",
-        "category": "회고록",
-        "status": "완료",
+        "category": "retrospect",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -78,8 +77,8 @@ dummy_documents = [
         "content": "사용자 피드백 취합 및 버그 리포트 분석. 다음 스프린트 개선점 도출.",
         "source_url": "https://www.notion.so/team1-alpha-sprint1-retro-251015",
         "source_type": "Notion",
-        "category": "회고록",
-        "status": "완료",
+        "category": "retrospect",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -87,8 +86,8 @@ dummy_documents = [
         "content": "10월 성과: ... 11월 계획: ... (정리 중)",
         "source_url": "https://www.notion.so/team1-monthly-retro-251031",
         "source_type": "Notion",
-        "category": "회고록",
-        "status": "수정중",
+        "category": "retrospect",
+        "status": "editing",
         "team_id": 1
     },
     {
@@ -96,8 +95,8 @@ dummy_documents = [
         "content": "LangChain, ChromaDB, FastAPI를 이용한 RAG 시스템 구축 절차 및 코드베이스 설명.",
         "source_url": "https://www.notion.so/team1-rag-guide-internal-tech",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "완료",
+        "category": "tech_doc",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -105,8 +104,8 @@ dummy_documents = [
         "content": "Dev, Staging, Prod 환경별 배포 자동화 워크플로우.",
         "source_url": "https://www.notion.so/team1-cicd-github-actions-guide",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "완료",
+        "category": "tech_doc",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -114,8 +113,8 @@ dummy_documents = [
         "content": "PostgreSQL, Redis, Meilisearch 컨테이너 설정 가이드.",
         "source_url": "https://www.notion.so/team1-docker-local-setup",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "수정중",
+        "category": "tech_doc",
+        "status": "editing",
         "team_id": 1
     },
     {
@@ -123,8 +122,8 @@ dummy_documents = [
         "content": "내부 서비스 연결을 위한 Nginx 리버스 프록시 설정 방법.",
         "source_url": "https://www.notion.so/team1-nginx-reverse-proxy",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "완료",
+        "category": "tech_doc",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -132,8 +131,8 @@ dummy_documents = [
         "content": "FastAPI에서 비동기 세션을 안전하게 관리하기 위한 의존성 주입 패턴.",
         "source_url": "https://www.notion.so/team1-sqlalchemy-async-pattern-draft",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "초안",
+        "category": "tech_doc",
+        "status": "draft",
         "team_id": 1
     },
     {
@@ -141,8 +140,8 @@ dummy_documents = [
         "content": "FastAPI에 Sentry SDK를 연동하여 서버 에러를 실시간으로 트래킹하는 방법.",
         "source_url": "https://www.notion.so/team1-sentry-integration-guide",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "완료",
+        "category": "tech_doc",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -150,8 +149,8 @@ dummy_documents = [
         "content": "회원가입, 로그인, 토큰 갱신 API Request/Response 명세.",
         "source_url": "https://www.notion.so/team1-auth-api-spec-v1.1",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "완료",
+        "category": "specification",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -159,8 +158,8 @@ dummy_documents = [
         "content": "Notion, Web URL, PDF, TXT 파일 업로드 API 엔드포인트 정의.",
         "source_url": "https://www.notion.so/team1-upload-api-spec-v1.0",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "완료",
+        "category": "specification",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -168,8 +167,8 @@ dummy_documents = [
         "content": "키워드 검색, 벡터 검색, 필터링(카테고리, 상태) 기능 명세. (수정 중)",
         "source_url": "https://www.notion.so/team1-search-api-spec-v2-wip",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "수정중",
+        "category": "specification",
+        "status": "editing",
         "team_id": 1
     },
     {
@@ -177,8 +176,8 @@ dummy_documents = [
         "content": "문서 공유, 권한 설정, 공유 링크 생성 기능 (MVP).",
         "source_url": "https://www.notion.so/team1-docushare-requirements-mvp",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "완료",
+        "category": "specification",
+        "status": "completed",
         "team_id": 1
     },
     {
@@ -186,8 +185,8 @@ dummy_documents = [
         "content": "User, Team, Document, ChatRoom 테이블 관계 정의.",
         "source_url": "https://www.notion.so/team1-db-schema-erd-v1.3",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "수정중",
+        "category": "specification",
+        "status": "editing",
         "team_id": 1
     },
     {
@@ -195,8 +194,8 @@ dummy_documents = [
         "content": "채팅방 생성, 메시지 전송, 히스토리 조회 API. (WebSocket 고려 중)",
         "source_url": "https://www.notion.so/team1-chatroom-api-draft",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "초안",
+        "category": "specification",
+        "status": "draft",
         "team_id": 1
     },
     {
@@ -204,8 +203,8 @@ dummy_documents = [
         "content": "새 문서 등록, 수정, 공유 시 알림 기능. (TBD)",
         "source_url": "https://www.notion.so/team1-notification-spec-draft",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "초안",
+        "category": "specification",
+        "status": "draft",
         "team_id": 1
     },
     {
@@ -213,8 +212,8 @@ dummy_documents = [
         "content": "팀 생성, 팀원 초대, 팀 정보 수정 API 명세.",
         "source_url": "https://www.notion.so/team1-team-management-api-spec",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "완료",
+        "category": "specification",
+        "status": "completed",
         "team_id": 1
     },
 
@@ -224,8 +223,8 @@ dummy_documents = [
         "content": "연말 프로모션 기획, SNS 채널 광고 예산 논의.",
         "source_url": "https://www.notion.so/team2-marketing-meeting-251104",
         "source_type": "Notion",
-        "category": "회의록",
-        "status": "완료",
+        "category": "meeting_minutes",
+        "status": "completed",
         "team_id": 2
     },
     {
@@ -233,8 +232,8 @@ dummy_documents = [
         "content": "11월 2주차: 'RAG 활용 사례', 11월 3주차: 'LLM 보안 가이드' 발행 예정.",
         "source_url": "https://www.notion.so/team2-blog-schedule-meeting-251105",
         "source_type": "Notion",
-        "category": "회의록",
-        "status": "수정중",
+        "category": "meeting_minutes",
+        "status": "editing",
         "team_id": 2
     },
     {
@@ -242,8 +241,8 @@ dummy_documents = [
         "content": "데이터 분석: 유입 채널별 전환율(CVR) 분석, 광고 효율(ROAS) 점검.",
         "source_url": "https://www.notion.so/team2-q3-marketing-retro-251005",
         "source_type": "Notion",
-        "category": "회고록",
-        "status": "완료",
+        "category": "retrospect",
+        "status": "completed",
         "team_id": 2
     },
     {
@@ -251,8 +250,8 @@ dummy_documents = [
         "content": "초기 반응은 긍정적이나, 타겟 유저층 확대 방안 논의 필요.",
         "source_url": "https://www.notion.so/team2-ai-doctor-campaign-retro",
         "source_type": "Notion",
-        "category": "회고록",
-        "status": "완료",
+        "category": "retrospect",
+        "status": "completed",
         "team_id": 2
     },
     {
@@ -260,8 +259,8 @@ dummy_documents = [
         "content": "콘텐츠 마케터를 위한 SEO 기초: 키워드 리서치, 메타 태그 작성, 백링크 관리.",
         "source_url": "https://www.notion.so/team2-seo-basic-guide-for-marketers",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "완료",
+        "category": "tech_doc",
+        "status": "completed",
         "team_id": 2
     },
     {
@@ -269,8 +268,8 @@ dummy_documents = [
         "content": "신규 유저 유입 경로(Funnel) 분석 쿼리 모음.",
         "source_url": "https://www.notion.so/team2-amplitude-query-draft",
         "source_type": "Notion",
-        "category": "기술문서",
-        "status": "초안",
+        "category": "tech_doc",
+        "status": "draft",
         "team_id": 2
     },
     {
@@ -278,8 +277,8 @@ dummy_documents = [
         "content": "캠페인 목표, 타겟 고객, 예산안, 일정표 포함.",
         "source_url": "https://www.notion.so/team2-year-end-promotion-spec-v1",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "완료",
+        "category": "specification",
+        "status": "completed",
         "team_id": 2
     },
     {
@@ -287,8 +286,8 @@ dummy_documents = [
         "content": "A사와의 공동 웨비나 개최 및 공동 마케팅 방안. (A사 피드백 대기)",
         "source_url": "https://www.notion.so/team2-partner-A-coop-spec-wip",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "수정중",
+        "category": "specification",
+        "status": "editing",
         "team_id": 2
     },
     {
@@ -296,8 +295,8 @@ dummy_documents = [
         "content": "페이지 뷰, 클릭, 전환 등 주요 이벤트 명명 규칙 및 전송 파라미터 정의.",
         "source_url": "https://www.notion.so/team2-ga4-event-tracking-spec",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "완료",
+        "category": "specification",
+        "status": "completed",
         "team_id": 2
     },
     {
@@ -305,8 +304,8 @@ dummy_documents = [
         "content": "로고 사용법, 기본 컬러 팔레트, 폰트 규정. (디자인팀 검토 필요)",
         "source_url": "https://www.notion.so/team2-brand-guideline-draft",
         "source_type": "Notion",
-        "category": "스펙문서",
-        "status": "초안",
+        "category": "specification",
+        "status": "draft",
         "team_id": 2
     }
 ]
@@ -370,7 +369,5 @@ def seed_database():
         print("데이터베이스 세션 종료.")
 
 
-# --- 5. 스크립트 실행 ---
 if __name__ == "__main__":
     seed_database()
-
