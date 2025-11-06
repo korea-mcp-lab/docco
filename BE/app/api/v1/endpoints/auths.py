@@ -157,11 +157,8 @@ async def callback(
         )
         print(f"✅ JWT 토큰 발행 및 Redis 저장 완료: {db_user.userId}")
         
-        # 바디에 access_token 반환
-        return JSONResponse(content={
-            "access_token": access_token,
-            "token_type": "bearer"
-        })
+        frontend_redirect_url = f"http://localhost:5173/auth/callback?token={access_token}"
+        return RedirectResponse(url=frontend_redirect_url, status_code=302)
         
     except Exception as e:
         await db.rollback()
