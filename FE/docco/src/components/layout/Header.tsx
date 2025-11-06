@@ -3,19 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import Button from '../common/Button';
 import logoImg from '../../assets/logo.png';
 import { logout } from '../../api/auth';
+import { useAuthStore } from '../../store/useAuthStore';
 
 interface HeaderProps {
-  user?: {
-    name: string;
-    avatar?: string;
-  };
   teamId?: string | number;
-  onProfileClick?: () => void;
-  onLogout?: () => void;
 }
 
-export default function Header({ user, teamId }: HeaderProps) {
+export default function Header({ teamId }: HeaderProps) {
   const [showDropdown, setShowDropdown] = useState(false);
+  const user = useAuthStore((state) => state.user);
+  const clearUser = useAuthStore((state) => state.clearUser);
   const navigate = useNavigate();
 
   const handleLogoClick = () => {
@@ -31,14 +28,17 @@ export default function Header({ user, teamId }: HeaderProps) {
     setShowDropdown(false);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     setShowDropdown(false);
-    try {
-      await logout();
-    } catch (err) {
-      console.error('로그아웃 실패:', err);
-      navigate('/');
-    }
+    
+    // 1. 즉시 UI 상태 정리
+    clearUser();
+    
+    // 2. 백엔드 로그아웃 (비동기, 기다리지 않음)
+    logout().catch(err => console.error('로그아웃 실패:', err));
+    
+    // 3. 즉시 홈페이지로 이동
+    navigate('/', { replace: true });
   };
 
   return (

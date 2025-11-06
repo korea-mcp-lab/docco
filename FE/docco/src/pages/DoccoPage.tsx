@@ -22,11 +22,6 @@ export default function DoccoPage() {
       setSelectedDocType(typeParam);
     }
   }, [location.search]);
-  
-  const user = {
-    name: '김개발',
-    avatar: ''
-  };
 
   const handleModeChange = (newMode: 'documents' | 'chat') => {
     setMode(newMode);
@@ -46,7 +41,6 @@ export default function DoccoPage() {
   return (
     <div className="h-screen flex flex-col bg-gray-50">
       <Header 
-        user={user}
         teamId={teamId}
       />
       

@@ -13,11 +13,6 @@ export default function DocumentDetailPage() {
   const [activeTab, setActiveTab] = useState('content');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const user = {
-    name: '김개발',
-    avatar: ''
-  };
-
   // 문서 상세 데이터 (예시)
   const document = {
     id: documentId,
@@ -143,7 +138,6 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
   return (
     <div className="min-h-screen bg-gray-50">
       <Header 
-        user={user}
         teamId={teamId}
       />
 

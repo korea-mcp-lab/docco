@@ -4,11 +4,16 @@ import DoccoPage from "../pages/DoccoPage";
 import ProfilePage from "../pages/ProfilePage";
 import TeamSettingsPage from "../pages/TeamSettingsPage";
 import DocumentDetailPage from "../pages/DocumentDetailPage";
+import AuthCallbackPage from "../pages/AuthCallbackPage";
 
 export const routes = [
     {
         path: "/",
         element: <LandingPage />,
+    },
+    {
+        path: "/auth/callback",
+        element: <AuthCallbackPage />,
     },
     {
         path: "/teams",

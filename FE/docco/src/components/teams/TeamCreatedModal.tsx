@@ -3,14 +3,14 @@ import Button from '../common/Button';
 
 interface TeamCreatedModalProps {
   isOpen: boolean;
-  teamCode: string;
+  inviteUrl: string;
   onClose: () => void;
   onGoToDashboard: () => void;
 }
 
 export default function TeamCreatedModal({ 
   isOpen, 
-  teamCode, 
+  inviteUrl, 
   onClose, 
   onGoToDashboard 
 }: TeamCreatedModalProps) {
@@ -20,7 +20,7 @@ export default function TeamCreatedModal({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(teamCode);
+      await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -48,21 +48,22 @@ export default function TeamCreatedModal({
           </p>
         </div>
 
-        {/* 초대 코드 */}
+        {/* 초대 URL */}
         <div className="mb-6">
           <label className="block text-sm font-medium text-gray-700 text-center mb-3">
-            초대 코드
+            팀원 초대 URL
           </label>
           <div className="flex items-center gap-2">
-            <div className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-center">
-              <span className="text-xl font-bold text-gray-900 tracking-wider">
-                {teamCode}
+            <div className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg overflow-x-auto scrollbar-hide">
+              <span className="text-sm font-mono text-gray-900 whitespace-nowrap">
+                {inviteUrl || '초대 URL 생성 중...'}
               </span>
             </div>
             <button
               onClick={handleCopy}
-              className="px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              className="px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors flex-shrink-0"
               title="복사"
+              disabled={!inviteUrl}
             >
               <i className={`${copied ? 'ri-check-line text-green-600' : 'ri-file-copy-line text-gray-600'} text-xl`}></i>
             </button>
@@ -74,7 +75,7 @@ export default function TeamCreatedModal({
           <div className="flex items-center gap-3">
             <i className="ri-information-line text-primary text-xl flex-shrink-0"></i>
             <p className="text-sm text-primary">
-              복사 버튼을 눌러 팀원들에게 초대 코드를 공유하세요
+              복사 버튼을 눌러 팀원들에게 초대 URL을 공유하세요
             </p>
           </div>
         </div>
