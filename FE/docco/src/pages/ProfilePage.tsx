@@ -1,19 +1,30 @@
 import Header from '../components/layout/Header';
 import Card from '../components/common/Card';
 import { useParams } from 'react-router-dom';
+import { useAuthStore } from '../store/useAuthStore';
 
 export default function ProfilePage() {
-  // 사용자 데이터 (예시)
-  const userData = {
-    name: '김개발',
-    email: 'kim.dev@example.com'
-  };
   const { teamId } = useParams();
-
+  const userData = useAuthStore((state) => state.user);
+  
+  // 사용자 정보가 없으면 로딩 표시
+  if (!userData) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header teamId={teamId} />
+        <div className="flex items-center justify-center min-h-[calc(100vh-64px)]">
+          <div className="text-center">
+            <i className="ri-loader-4-line animate-spin text-4xl text-primary mb-4"></i>
+            <p className="text-gray-600">사용자 정보를 불러오는 중...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  
   return (
     <div className="min-h-screen bg-gray-50">
       <Header 
-        user={userData}
         teamId={teamId}
       />
       
