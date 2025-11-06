@@ -2,11 +2,15 @@ from pydantic import BaseModel
 from typing import Optional, List
 
 
-class UserInfo(BaseModel):
-    """SSO userinfo 응답 스키마"""
-    userId: str
+class UserBase(BaseModel):
+    """사용자 기본 스키마"""
     name: str
     email: str
+
+
+class UserInfo(UserBase):
+    """SSO userinfo 응답 스키마"""
+    userId: str
 
 
 class TeamData(BaseModel):
@@ -18,10 +22,9 @@ class TeamData(BaseModel):
     role: Optional[str] = None
 
 
-class SSOUser(BaseModel):
+class SSOUser(UserBase):
     """SSO Open API 사용자 정보 스키마"""
-    name: Optional[str] = ""
-    email: str
+    name: Optional[str] = ""  # UserBase의 name을 오버라이드 (Optional)
     edu: Optional[str] = ""
     entRegn: Optional[str] = ""
     retireYn: Optional[str] = ""
@@ -35,11 +38,19 @@ class SSOAuthResponse(BaseModel):
     sso_user: SSOUser
 
 
-class UserResponse(BaseModel):
+class UserResponse(UserBase):
     """User 응답 스키마"""
     userId: str
-    name: str
-    email: str
+
+
+class UserRead(UserBase):
+    """사용자 정보 조회 응답 스키마"""
+    pass
+
+
+class LogoutResponse(BaseModel):
+    """로그아웃 응답 스키마"""
+    message: str
 
 
 class CallbackResponse(BaseModel):
