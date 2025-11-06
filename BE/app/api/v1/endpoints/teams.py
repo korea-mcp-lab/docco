@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Body
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 from app.db.session import get_db_session
-from app.crud import crud_team
+from app.crud import crud_team, crud_token
 from app.core.auth import get_current_user
 from app.schemas.teams import TeamCreate, TeamRead, TeamInviteUrl
 from app.schemas.response import SuccessResponse
+from app.models.tokens import TokenSource
 
 router = APIRouter()
 TAGS = ["Teams"]
@@ -21,7 +22,7 @@ async def get_my_teams(
     db: AsyncSession = Depends(get_db_session)
 ):
     """내가 속한 팀 목록 조회"""
-    user_id = current_user._id
+    user_id = current_user.id
     teams = await crud_team.get_teams_by_user(db=db, user_id=user_id)
     return {"data": teams}
 
@@ -50,7 +51,7 @@ async def create_team(
     db_team = await crud_team.create_team(db=db, team_in=team_in)
 
     # 생성한 사람을 팀에 추가
-    user_id = current_user._id
+    user_id = current_user.id
     await crud_team.add_user_to_team(db, user_id, db_team.id)
 
     return {"data": db_team}
@@ -76,7 +77,7 @@ async def join_team(
         )
 
     # 이미 팀에 속해있는지 확인
-    user_id = current_user._id
+    user_id = current_user.id
     is_member = await crud_team.is_user_in_team(db, user_id, db_team.id)       
     if is_member:
         raise HTTPException(
@@ -130,7 +131,7 @@ async def create_team_invite_url(
         )
 
     # 사용자가 해당 팀에 속해있는지 확인
-    user_id = current_user._id
+    user_id = current_user.id
     is_member = await crud_team.is_user_in_team(db, user_id, team_id)
     if not is_member:
         raise HTTPException(
@@ -147,3 +148,45 @@ async def create_team_invite_url(
 
     return {"data": TeamInviteUrl(inviteUrl=invite_url)}
 
+
+@router.post(
+    "/{team_id}/notion",
+    response_model=SuccessResponse[dict],
+    status_code=status.HTTP_200_OK,
+    tags=TAGS
+)
+async def save_notion_token(
+    team_id: int,
+    api_token: str = Body(..., embed=True, description="Notion API 토큰"),
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
+):
+    """노션 토큰 저장 (기존 토큰이 있으면 업데이트)"""
+    # 팀 조회
+    db_team = await crud_team.get_team_by_id(db, team_id)
+    if not db_team:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="팀을 찾을 수 없습니다."
+        )
+
+    # 사용자가 해당 팀에 속해있는지 확인
+    user_id = current_user.id
+    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
+    if not is_member:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="해당 팀의 노션 토큰을 저장할 권한이 없습니다."
+        )
+
+    # 노션 토큰 저장 또는 업데이트
+    existing_token = await crud_token.get_token_by_team_and_source(
+        db, team_id, TokenSource.NOTION
+    )
+    
+    token = await crud_token.create_or_update_token(
+        db, team_id, TokenSource.NOTION, api_token
+    )
+    
+    message = "노션 토큰이 업데이트되었습니다." if existing_token else "노션 토큰이 저장되었습니다."
+    return {"data": {"message": message, "team_id": team_id}}

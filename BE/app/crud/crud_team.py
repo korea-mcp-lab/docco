@@ -67,7 +67,7 @@ async def get_teams_by_user(
     stmt = (
         select(Team)
         .join(Team.users)
-        .where(User._id == user_id)
+        .where(User.id == user_id)
     )
     result = await db.execute(stmt)
     return result.scalars().unique().all()
@@ -143,7 +143,7 @@ async def add_user_to_team(
     # 2) user + teams 선로딩
     user_stmt = (
         select(User)
-        .where(User._id == user_id)
+        .where(User.id == user_id)
         .options(selectinload(User.teams))
     )
     user_with_teams = (await db.execute(user_stmt)).scalar_one()
@@ -171,7 +171,7 @@ async def remove_user_from_team(
     # user + teams 선로딩
     user_stmt = (
         select(User)
-        .where(User._id == user_id)
+        .where(User.id == user_id)
         .options(selectinload(User.teams))
     )
     user_with_teams = (await db.execute(user_stmt)).scalar_one()
@@ -191,7 +191,7 @@ async def is_user_in_team(
     """사용자가 해당 팀에 속해있는지 확인"""
     user_stmt = (
         select(User)
-        .where(User._id == user_id)
+        .where(User.id == user_id)
         .options(selectinload(User.teams))
     )
     result = await db.execute(user_stmt)
