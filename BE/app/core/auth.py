@@ -18,25 +18,22 @@ async def get_current_user(
     """
     현재 인증된 사용자 반환 (의존성 함수)
     
-    쿠키 또는 Authorization 헤더에서 JWT 토큰을 읽어 검증하고,
+    Authorization 헤더에서 JWT 토큰을 읽어 검증하고,
     Redis에서 토큰이 유효한지 확인한 후 사용자 정보를 반환합니다.
     """
-    # 쿠키에서 토큰 읽기 (우선순위 1)
-    token = request.cookies.get("access_token")
-    
-    # 쿠키에 없으면 Authorization 헤더에서 읽기 (Swagger UI 및 하위 호환성)
-    if not token:
-        if credentials:
-            token = credentials.credentials
-        else:
-            auth_header = request.headers.get("Authorization")
-            if auth_header and auth_header.startswith("Bearer "):
-                token = auth_header.replace("Bearer ", "")
+    # Authorization 헤더에서 토큰 읽기
+    token = None
+    if credentials:
+        token = credentials.credentials
+    else:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.replace("Bearer ", "")
     
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="인증 토큰이 필요합니다. 쿠키 또는 Authorization 헤더를 확인해주세요.",
+            detail="인증 토큰이 필요합니다. Authorization 헤더를 확인해주세요.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     
