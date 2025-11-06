@@ -157,20 +157,11 @@ async def callback(
         )
         print(f"✅ JWT 토큰 발행 및 Redis 저장 완료: {db_user.userId}")
         
-        # 메인 페이지로 리다이렉트하면서 쿠키 설정
-        response = RedirectResponse(url="/teams", status_code=302)
-        
-        # HttpOnly 쿠키로 토큰 저장 (XSS 공격 방지)
-        response.set_cookie(
-            key="access_token",
-            value=access_token,
-            max_age=int(access_token_expires.total_seconds()),
-            httponly=True,  # JavaScript에서 접근 불가 (XSS 방지)
-            secure=settings.COOKIE_SECURE,  # HTTPS에서만 전송 (개발 환경에서는 False)
-            samesite="lax"  # CSRF 방지
-        )
-        
-        return response
+        # 바디에 access_token 반환
+        return JSONResponse(content={
+            "access_token": access_token,
+            "token_type": "bearer"
+        })
         
     except Exception as e:
         await db.rollback()
@@ -184,24 +175,13 @@ async def logout(
     current_user = Depends(get_current_user)
 ):
     """
-    로그아웃 - Redis에서 토큰 제거 및 쿠키 삭제
+    로그아웃 - Redis에서 토큰 제거
     """
     redis_client = await get_redis_client()
     redis_key = current_user.userId
     await redis_client.delete(redis_key)
     
-    # 쿠키 삭제 (설정할 때와 동일한 옵션 필요)
-    settings = get_setting()
-    response = JSONResponse(content={"message": "로그아웃되었습니다."})
-    response.delete_cookie(
-        key="access_token",
-        path="/",  # 쿠키 설정 시와 동일한 path
-        secure=settings.COOKIE_SECURE,  # 쿠키 설정 시와 동일한 secure
-        samesite="lax",  # 쿠키 설정 시와 동일한 samesite
-        httponly=True  # 쿠키 설정 시와 동일한 httponly
-    )
-    
-    return response
+    return JSONResponse(content={"message": "로그아웃되었습니다."})
 
 
 # 4️⃣ 유저 정보 확인 (보호된 엔드포인트 예시)

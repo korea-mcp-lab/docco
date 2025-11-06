@@ -69,7 +69,6 @@ app.add_middleware(
         "http://127.0.0.1:8000",
         "https://k13a404.p.ssafy.io",
         "https://tripp-hectographic-disgustedly.ngrok-free.dev",
-        "https://tripp-hectographic-disgustedly.ngrok-free.dev/docs#/auths/login_auths_login_get"
         "https://project.ssafy.com/oauth/sso-check",
     ],     
     allow_credentials=True,  
