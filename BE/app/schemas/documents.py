@@ -22,9 +22,6 @@ class DocumentRead(BaseModel):
 class DocumentUpdate(BaseModel):
     title: Optional[str] = None
     content: Optional[str] = None
-    source_url: Optional[str] = None
-    source_type: Optional[str] = None
-    
     category: Optional[DocumentCategory] = None
 
     class Config:
@@ -32,7 +29,7 @@ class DocumentUpdate(BaseModel):
             "example": {
                 "title": "RAG 시스템 아키텍처 v1.2",
                 "content": "Vector DB를 ChromaDB에서 Meilisearch로 변경하는 내용 반영.",
-                "category": "meeting_minutes",
+                "category": "meeting",
             }
         }
 
