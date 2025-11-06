@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sshtunnel import SSHTunnelForwarder
 
-from app.api.v1.endpoints import auths, teams, chats, docco
+from app.api.v1.endpoints import auths, documents, teams, chats, docco
 from app.db.session import db_engine 
 from app.db.base import Base        
 from app.core import error_handlers
@@ -60,6 +60,7 @@ app.include_router(auths.router, prefix="/auths")
 app.include_router(teams.router, prefix="/teams")
 app.include_router(chats.router, prefix="/chats")
 app.include_router(docco.router, prefix="/docco")
+app.include_router(documents.router, prefix="/docs")
 
 app.add_middleware(
     CORSMiddleware, 
