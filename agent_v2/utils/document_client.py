@@ -14,8 +14,9 @@ from dotenv import load_dotenv
 # =====================================
 # ⚙️ 환경 설정
 # =====================================
-MODEL = os.getenv("OPENAI_MODEL", "gpt-5")
-llm = init_chat_model(MODEL, model_provider="openai")
+
+document_classify_llm = init_chat_model("gpt-4o-mini", model_provider="openai")
+technical_writing_llm = init_chat_model("gpt-5", model_provider="openai")
 
 # =====================================
 # 🧠 classify_document 함수
@@ -64,7 +65,7 @@ def classify_document(state: dict):
     {text}
     """
 
-    result = llm.invoke([
+    result = document_classify_llm.invoke([
         SystemMessage(content="문서의 내용을 분석하여 문서의 유형을 결정하는 문서 분류기입니다."),
         HumanMessage(content=prompt)
     ])
@@ -91,9 +92,9 @@ def classify_document(state: dict):
 def apply_technical_writing(content: str, doc_type: str, title: str) -> str:
     """문서 타입에 맞는 Technical Writing 적용"""
     template_map = {
-        "회의록": "./templates/meeting_template.txt",
-        "기술 회의": "./templates/tech_review_template.txt",
-        "회고록": "./templates/retrospective_template.txt"
+        "회의록": "./prompts/meeting_prompt.txt",
+        "기술 회의": "./prompts/tech_review_prompt.txt",
+        "회고록": "./prompts/retrospective_prompt.txt"
     }
     
     template_path = template_map.get(doc_type)
@@ -110,7 +111,7 @@ def apply_technical_writing(content: str, doc_type: str, title: str) -> str:
     prompt = PromptTemplate(input_variables=["context"], template=template_str)
     formatted_prompt = prompt.format(context=content)
     
-    result = llm.invoke(formatted_prompt)
+    result = technical_writing_llm.invoke(formatted_prompt)
     return result.content
 
 def save_as_markdown(title: str, doc_type: str, content: str) -> str:
