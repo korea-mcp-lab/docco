@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { setToken } from '../api/auth';
 
@@ -6,8 +6,13 @@ export default function AuthCallbackPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
+  const hasProcessed = useRef(false);
 
   useEffect(() => {
+    // 이미 처리했으면 무시 (중복 실행 방지)
+    if (hasProcessed.current) return;
+    hasProcessed.current = true;
+
     const handleCallback = async () => {
       try {
         // URL에서 토큰 파라미터 가져오기
@@ -20,8 +25,41 @@ export default function AuthCallbackPage() {
         // 토큰 저장
         setToken(accessToken);
 
-        // 팀 페이지로 리다이렉트
-        navigate('/teams', { replace: true });
+        // 로그인 전 pending 상태였던 초대 코드 확인
+        let pendingInviteCode = localStorage.getItem('pendingInviteCode');
+        let pendingInviteCodeTime = localStorage.getItem('pendingInviteCodeTime');
+        
+        // localStorage에 없으면 sessionStorage에서 확인
+        if (!pendingInviteCode) {
+          pendingInviteCode = sessionStorage.getItem('pendingInviteCode');
+          pendingInviteCodeTime = sessionStorage.getItem('pendingInviteCodeTime');
+        }
+        
+        // 초대 코드가 있고, 5분 이내에 저장된 것만 유효
+        const isInviteCodeValid = pendingInviteCode && pendingInviteCodeTime && 
+          (Date.now() - parseInt(pendingInviteCodeTime)) < 5 * 60 * 1000;
+        
+        if (isInviteCodeValid) {
+          // 초대 코드가 있으면 해당 페이지로 리다이렉트
+          navigate(`/teams/join/${pendingInviteCode}`, { replace: true });
+          
+          // 리다이렉트 후 storage cleanup
+          setTimeout(() => {
+            localStorage.removeItem('pendingInviteCode');
+            localStorage.removeItem('pendingInviteCodeTime');
+            sessionStorage.removeItem('pendingInviteCode');
+            sessionStorage.removeItem('pendingInviteCodeTime');
+          }, 100);
+        } else {
+          // 초대 코드가 없거나 만료되었으면 정리하고 팀 페이지로 리다이렉트
+          if (pendingInviteCode) {
+            localStorage.removeItem('pendingInviteCode');
+            localStorage.removeItem('pendingInviteCodeTime');
+            sessionStorage.removeItem('pendingInviteCode');
+            sessionStorage.removeItem('pendingInviteCodeTime');
+          }
+          navigate('/teams', { replace: true });
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : '로그인 처리 중 오류가 발생했습니다.');
         

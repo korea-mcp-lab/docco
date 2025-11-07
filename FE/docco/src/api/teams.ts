@@ -77,3 +77,25 @@ export const createTeamInviteUrl = async (teamId: number): Promise<string> => {
     throw error;
   }
 };
+
+// 초대 코드로 팀 정보 조회
+export const getTeamByInviteCode = async (inviteCode: string): Promise<Team> => {
+  try {
+    const response = await apiClient.get<{ status: string; data: Team }>(`/api/v1/teams/join/${inviteCode}`);
+    return response.data.data;
+  } catch (error) {
+    console.error('팀 정보 조회 실패:', error);
+    throw error;
+  }
+};
+
+// 초대 코드로 팀 가입
+export const joinTeamByInviteCode = async (inviteCode: string): Promise<Team> => {
+  try {
+    const response = await apiClient.post<{ status: string; data: Team }>(`/api/v1/teams/join/${inviteCode}`);
+    return response.data.data;
+  } catch (error) {
+    console.error('팀 가입 실패:', error);
+    throw error;
+  }
+};

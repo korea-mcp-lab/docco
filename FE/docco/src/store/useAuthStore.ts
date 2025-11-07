@@ -6,6 +6,7 @@ interface AuthState {
   isLoading: boolean;
   isInitialized: boolean;
   fetchUser: () => Promise<void>;
+  setInitialized: () => void;
   clearUser: () => void;
 }
 
@@ -23,6 +24,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       console.error('사용자 정보 가져오기 실패:', error);
       set({ user: null, isLoading: false, isInitialized: true });
     }
+  },
+
+  setInitialized: () => {
+    set({ isInitialized: true });
   },
 
   clearUser: () => {
