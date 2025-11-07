@@ -8,9 +8,7 @@ from app.schemas.teams import (
     TeamCreate, 
     TeamRead, 
     TeamInviteUrl, 
-    NotionTokenResponse,
-    GitHubTokenResponse,
-    MattermostTokenResponse
+    TokenResponse
 )
 from app.schemas.response import SuccessResponse
 from app.models.tokens import TokenSource
@@ -177,19 +175,30 @@ async def create_team_invite_url(
     return {"data": TeamInviteUrl(inviteUrl=invite_url)}
 
 
+SOURCE_NAMES = {
+    TokenSource.NOTION: "노션",
+    TokenSource.GITHUB: "GitHub",
+    TokenSource.MATTERMOST: "Mattermost"
+}
+
+
 @router.post(
-    "/{team_id}/notion",
+    "/{team_id}/tokens/{source}",
     response_model=SuccessResponse[dict],
     status_code=status.HTTP_200_OK,
     tags=TAGS
 )
-async def save_notion_token(
+async def save_token(
     team_id: int,
-    api_token: str = Body(..., embed=True, description="Notion API 토큰"),
+    source: TokenSource,
+    api_token: str = Body(..., embed=True, description="API 토큰"),
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """노션 토큰 저장 (기존 토큰이 있으면 업데이트)"""
+    """API 토큰 저장 (기존 토큰이 있으면 업데이트)
+    
+    - **source**: notion, github, mattermost 중 하나
+    """
     # 팀 조회
     db_team = await crud_team.get_team_by_id(db, team_id)
     if not db_team:
@@ -204,33 +213,37 @@ async def save_notion_token(
     if not is_member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="해당 팀의 노션 토큰을 저장할 권한이 없습니다."
+            detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 저장할 권한이 없습니다."
         )
 
-    # 노션 토큰 저장 또는 업데이트
+    # 토큰 저장 또는 업데이트
     existing_token = await crud_token.get_token_by_team_and_source(
-        db, team_id, TokenSource.NOTION
+        db, team_id, source
     )
     
     token = await crud_token.create_or_update_token(
-        db, team_id, TokenSource.NOTION, api_token
+        db, team_id, source, api_token
     )
     
-    message = "노션 토큰이 업데이트되었습니다." if existing_token else "노션 토큰이 저장되었습니다."
+    message = f"{SOURCE_NAMES[source]} 토큰이 {'업데이트' if existing_token else '저장'}되었습니다."
     return {"data": {"message": message, "team_id": team_id}}
 
 
 @router.get(
-    "/{team_id}/notion",
-    response_model=SuccessResponse[NotionTokenResponse],
+    "/{team_id}/tokens/{source}",
+    response_model=SuccessResponse[TokenResponse],
     tags=TAGS
 )
-async def get_notion_token(
+async def get_token(
     team_id: int,
+    source: TokenSource,
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """노션 토큰 조회"""
+    """API 토큰 조회
+    
+    - **source**: notion, github, mattermost 중 하나
+    """
     # 팀 조회
     db_team = await crud_team.get_team_by_id(db, team_id)
     if not db_team:
@@ -245,179 +258,15 @@ async def get_notion_token(
     if not is_member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="해당 팀의 노션 토큰을 조회할 권한이 없습니다."
+            detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 조회할 권한이 없습니다."
         )
 
-    # 노션 토큰 조회
+    # 토큰 조회
     token = await crud_token.get_token_by_team_and_source(
-        db, team_id, TokenSource.NOTION
+        db, team_id, source
     )
     
     if token:
-        return {"data": NotionTokenResponse(has_token=True, api_token=token.api_token)}
+        return {"data": TokenResponse(has_token=True, api_token=token.api_token)}
     else:
-        return {"data": NotionTokenResponse(has_token=False)}
-
-
-@router.post(
-    "/{team_id}/github",
-    response_model=SuccessResponse[dict],
-    status_code=status.HTTP_200_OK,
-    tags=TAGS
-)
-async def save_github_token(
-    team_id: int,
-    api_token: str = Body(..., embed=True, description="GitHub API 토큰"),
-    current_user = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session)
-):
-    """GitHub 토큰 저장 (기존 토큰이 있으면 업데이트)"""
-    # 팀 조회
-    db_team = await crud_team.get_team_by_id(db, team_id)
-    if not db_team:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="팀을 찾을 수 없습니다."
-        )
-
-    # 사용자가 해당 팀에 속해있는지 확인
-    user_id = current_user.id
-    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
-    if not is_member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="해당 팀의 GitHub 토큰을 저장할 권한이 없습니다."
-        )
-
-    # GitHub 토큰 저장 또는 업데이트
-    existing_token = await crud_token.get_token_by_team_and_source(
-        db, team_id, TokenSource.GITHUB
-    )
-    
-    token = await crud_token.create_or_update_token(
-        db, team_id, TokenSource.GITHUB, api_token
-    )
-    
-    message = "GitHub 토큰이 업데이트되었습니다." if existing_token else "GitHub 토큰이 저장되었습니다."
-    return {"data": {"message": message, "team_id": team_id}}
-
-
-@router.get(
-    "/{team_id}/github",
-    response_model=SuccessResponse[GitHubTokenResponse],
-    tags=TAGS
-)
-async def get_github_token(
-    team_id: int,
-    current_user = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session)
-):
-    """GitHub 토큰 조회"""
-    # 팀 조회
-    db_team = await crud_team.get_team_by_id(db, team_id)
-    if not db_team:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="팀을 찾을 수 없습니다."
-        )
-
-    # 사용자가 해당 팀에 속해있는지 확인
-    user_id = current_user.id
-    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
-    if not is_member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="해당 팀의 GitHub 토큰을 조회할 권한이 없습니다."
-        )
-
-    # GitHub 토큰 조회
-    token = await crud_token.get_token_by_team_and_source(
-        db, team_id, TokenSource.GITHUB
-    )
-    
-    if token:
-        return {"data": GitHubTokenResponse(has_token=True, api_token=token.api_token)}
-    else:
-        return {"data": GitHubTokenResponse(has_token=False)}
-
-
-@router.post(
-    "/{team_id}/mattermost",
-    response_model=SuccessResponse[dict],
-    status_code=status.HTTP_200_OK,
-    tags=TAGS
-)
-async def save_mattermost_token(
-    team_id: int,
-    api_token: str = Body(..., embed=True, description="Mattermost API 토큰"),
-    current_user = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session)
-):
-    """Mattermost 토큰 저장 (기존 토큰이 있으면 업데이트)"""
-    # 팀 조회
-    db_team = await crud_team.get_team_by_id(db, team_id)
-    if not db_team:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="팀을 찾을 수 없습니다."
-        )
-
-    # 사용자가 해당 팀에 속해있는지 확인
-    user_id = current_user.id
-    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
-    if not is_member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="해당 팀의 Mattermost 토큰을 저장할 권한이 없습니다."
-        )
-
-    # Mattermost 토큰 저장 또는 업데이트
-    existing_token = await crud_token.get_token_by_team_and_source(
-        db, team_id, TokenSource.MATTERMOST
-    )
-    
-    token = await crud_token.create_or_update_token(
-        db, team_id, TokenSource.MATTERMOST, api_token
-    )
-    
-    message = "Mattermost 토큰이 업데이트되었습니다." if existing_token else "Mattermost 토큰이 저장되었습니다."
-    return {"data": {"message": message, "team_id": team_id}}
-
-
-@router.get(
-    "/{team_id}/mattermost",
-    response_model=SuccessResponse[MattermostTokenResponse],
-    tags=TAGS
-)
-async def get_mattermost_token(
-    team_id: int,
-    current_user = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session)
-):
-    """Mattermost 토큰 조회"""
-    # 팀 조회
-    db_team = await crud_team.get_team_by_id(db, team_id)
-    if not db_team:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="팀을 찾을 수 없습니다."
-        )
-
-    # 사용자가 해당 팀에 속해있는지 확인
-    user_id = current_user.id
-    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
-    if not is_member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="해당 팀의 Mattermost 토큰을 조회할 권한이 없습니다."
-        )
-
-    # Mattermost 토큰 조회
-    token = await crud_token.get_token_by_team_and_source(
-        db, team_id, TokenSource.MATTERMOST
-    )
-    
-    if token:
-        return {"data": MattermostTokenResponse(has_token=True, api_token=token.api_token)}
-    else:
-        return {"data": MattermostTokenResponse(has_token=False)}
+        return {"data": TokenResponse(has_token=False)}
