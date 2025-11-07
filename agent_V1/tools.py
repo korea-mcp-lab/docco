@@ -6,7 +6,7 @@ from datetime import datetime
 from langchain_core.prompts import PromptTemplate
 from langchain.chat_models.base import init_chat_model
 
-# ✅ FastMCP 서버의 구현 함수들을 임포트 (FunctionTool 아님)
+# ✅ FastMCP 서버의 구현 함수들을 임포트
 from notion_mcp_server import _search_notion_impl, _get_page_content_impl, _update_page_impl
 from github_mcp_server import (
     _github_search_repo_impl, 
@@ -18,6 +18,14 @@ from github_mcp_server import (
 )
 from slack_mcp_server import _slack_post_message_impl
 from discord_mcp_server import _discord_post_message_impl
+
+# ✅ 동기화 도구 임포트
+from sync_tools import (
+    check_sync_status,
+    full_sync_notion,
+    incremental_sync_notion,
+    auto_sync_after_notion_action
+)
 
 load_dotenv()
 
@@ -212,7 +220,6 @@ def get_tools_for_context(context):
         for ctx in context:
             ctx_tools = get_tools_for_context(ctx)
             for tool in ctx_tools:
-                # 도구 이름으로 중복 체크
                 tool_name = tool.name if hasattr(tool, 'name') else str(tool)
                 if tool_name not in seen_names:
                     seen_names.add(tool_name)
@@ -223,29 +230,43 @@ def get_tools_for_context(context):
     if context == "notion":
         return [
             notion_search, notion_get_page_content, notion_update_page,
-            render_markdown_by_type, save_markdown_file  # 문서 생성 도구 추가
+            render_markdown_by_type, save_markdown_file
         ]
     if context == "github":
         return [
             github_search_repo,
-            github_list_my_repos,  # 추가: 내 저장소 목록
-            github_list_org_repos,  # 추가: 조직 저장소 목록
+            github_list_my_repos,
+            github_list_org_repos,
             github_readme_tool, 
             github_list_paths_tool, 
             github_get_file_tool
         ]
     if context == "slack_discord":
         return [slack_post_tool, discord_post_tool]
+    if context == "sync":
+        return [
+            check_sync_status,
+            full_sync_notion,
+            incremental_sync_notion,
+            auto_sync_after_notion_action
+        ]
     if context == "multi":
-        # 모든 도구 반환
         return all_tools
     return []
 
-# 전체 도구 모음 (폴백 또는 통합 사용 시)
+# ✅ 동기화 도구 추가
+sync_tools = [
+    check_sync_status,
+    full_sync_notion,
+    incremental_sync_notion,
+    auto_sync_after_notion_action
+]
+
+# 전체 도구 모음 (동기화 도구 포함)
 all_tools = [
     notion_search, notion_get_page_content, notion_update_page,
     github_search_repo, github_list_my_repos, github_list_org_repos,
     github_readme_tool, github_list_paths_tool, github_get_file_tool,
     slack_post_tool, discord_post_tool,
-    render_markdown_by_type, save_markdown_file  # 문서 생성 도구 추가
-]
+    render_markdown_by_type, save_markdown_file
+] + sync_tools
