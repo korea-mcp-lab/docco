@@ -28,22 +28,7 @@ class TeamInviteUrl(BaseModel):
     inviteUrl: str
 
 
-class TokenResponseBase(BaseModel):
-    """토큰 응답 기본 스키마"""
+class TokenResponse(BaseModel):
+    """토큰 응답 스키마"""
     has_token: bool
     api_token: str | None = None
-
-
-class NotionTokenResponse(TokenResponseBase):
-    """노션 토큰 조회 응답 스키마"""
-    pass
-
-
-class GitHubTokenResponse(TokenResponseBase):
-    """GitHub 토큰 조회 응답 스키마"""
-    pass
-
-
-class MattermostTokenResponse(TokenResponseBase):
-    """Mattermost 토큰 조회 응답 스키마"""
-    pass

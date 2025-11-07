@@ -30,25 +30,67 @@ SSAFY_AUTH_URL = settings.SSAFY_AUTH_URL
 SSAFY_USER_API_BASE = settings.SSAFY_USER_API_BASE
 SSAFY_API_KEY = settings.SSAFY_API_KEY
 
+FRONTEND_URL = "http://localhost:5173"
 
-@router.get("/login")
+
+@router.get(
+    "/login",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    responses={
+        status.HTTP_302_FOUND: {
+            "description": "SSAFY SSO 로그인 페이지로 리다이렉트됩니다.",
+            "headers": {
+                "Location": {
+                    "description": "리다이렉트될 SSAFY 인증 서버 URL",
+                    "schema": {"type": "string", "format": "uri"}
+                }
+            }
+        }
+    }
+)
 def login():
+    """
+    SSAFY SSO 로그인 페이지로 리다이렉트합니다.
+
+    사용자는 이 엔드포인트를 호출하여 SSAFY 인증 서버로 이동하고, 로그인 후 `redirect_uri`로 `authorization code`를 전달받습니다.
+    """
     params = {
         "client_id": SSAFY_CLIENT_ID,
         "redirect_uri": SSAFY_REDIRECT_URI,
         "response_type": "code",
     }
     url = f"{SSAFY_AUTH_URL}?{urlencode(params)}"
-    return RedirectResponse(url=url, status_code=302)
+    return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
 
-@router.get("/login/callback")
+@router.get(
+    "/login/callback",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    responses={
+        status.HTTP_302_FOUND: {
+            "description": "인증 성공 시 프런트엔드 콜백 URL로 리다이렉트됩니다.",
+            "headers": {
+                "Location": {
+                    "description": "프런트엔드 콜백 페이지 URL",
+                    "schema": {"type": "string", "format": "uri"}
+                }
+            }
+        },
+        status.HTTP_502_BAD_GATEWAY: {"description": "SSAFY 인증 서버 또는 Open API 응답 오류"},
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {"description": "서버 내부 오류"}
+    }
+)
 async def callback(
     request: Request,
     db: AsyncSession = Depends(get_db_session)):
     code = request.query_params.get("code")
     if not code:
-        raise HTTPException(status_code=400, detail="Missing code")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="SSAFY 인증 서버에서 authorization code가 전달되지 않았습니다."
+        )
 
     async with httpx.AsyncClient() as client:
         # code → token 교환
@@ -65,12 +107,18 @@ async def callback(
         )
 
         if token_res.status_code != 200:
-            raise HTTPException(status_code=401, detail=f"Failed to get access token: {token_res.text}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="SSAFY 인증 서버에서 access token을 발급받지 못했습니다. 잠시 후 다시 시도해주세요."
+            )
 
         try:
             token_json = token_res.json()
         except Exception:
-            raise HTTPException(status_code=502, detail=f"Token response is not JSON: {token_res.text}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="SSAFY 인증 서버의 토큰 응답이 올바르지 않습니다."
+            )
         access_token = token_json.get("access_token")
 
         # userinfo 요청
@@ -80,17 +128,26 @@ async def callback(
         )
 
         if userinfo_res.status_code != 200:
-            raise HTTPException(status_code=401, detail=f"Failed to get user info: {userinfo_res.text}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="SSAFY 인증 서버에서 사용자 정보를 가져오지 못했습니다. 잠시 후 다시 시도해주세요."
+            )
 
         try:
             userinfo = userinfo_res.json()
         except Exception:
-            raise HTTPException(status_code=502, detail=f"Userinfo response is not JSON: {userinfo_res.text}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="SSAFY 사용자 정보 응답이 올바르지 않습니다."
+            )
         
         # userinfo에서 userId 추출
         user_id = userinfo.get("userId")
         if not user_id:
-            raise HTTPException(status_code=400, detail="userId not found in userinfo")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="SSAFY 사용자 정보에 userId가 포함되어 있지 않습니다."
+            )
         
         # SSO Open API에 사용자 정보 요청
         if not SSAFY_API_KEY:
@@ -101,16 +158,16 @@ async def callback(
         
         if sso_user_res.status_code != 200:
             raise HTTPException(
-                status_code=sso_user_res.status_code, 
-                detail=f"Failed to get user from SSO API: {sso_user_res.text}"
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="SSAFY Open API에서 사용자 상세 정보를 가져오지 못했습니다. 잠시 후 다시 시도해주세요."
             )
         
         try:
             sso_user_data = sso_user_res.json()
         except Exception:
             raise HTTPException(
-                status_code=502, 
-                detail=f"SSO API response is not JSON: {sso_user_res.text}"
+                status_code=status.HTTP_502_BAD_GATEWAY, 
+                detail="SSAFY Open API 응답이 올바르지 않습니다."
             )
 
     # 데이터베이스에 User 저장/업데이트
@@ -159,7 +216,7 @@ async def callback(
         )
         print(f"✅ JWT 토큰 발행 및 Redis 저장 완료: {db_user.userId}")
         
-        frontend_redirect_url = f"http://localhost:5173/auth/callback?token={access_token}"
+        frontend_redirect_url = f"{FRONTEND_URL}/auth/callback?token={access_token}"
         return RedirectResponse(url=frontend_redirect_url, status_code=302)
         
     except Exception as e:
@@ -173,16 +230,13 @@ async def callback(
     response_model=SuccessResponse[LogoutResponse],
     tags=["auths"]
 )
-@router.get(
-    "/logout",
-    response_model=SuccessResponse[LogoutResponse],
-    tags=["auths"]
-)
 async def logout(
     current_user = Depends(get_current_user)
 ):
     """
-    로그아웃 - Redis에서 토큰 제거
+    현재 로그인 중인 사용자의 JWT 토큰을 **Redis에서 삭제**하여 로그아웃을 수행합니다.
+
+    삭제 후에는 더 이상 해당 토큰으로 인증된 요청을 보낼 수 없습니다.
     """
     redis_client = await get_redis_client()
     redis_key = current_user.userId
@@ -202,7 +256,11 @@ async def user_info(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """현재 로그인한 사용자 정보 조회"""
+    """현재 로그인한 사용자의 정보를 조회합니다.
+
+    요청 헤더에 포함된 **JWT 토큰**을 기반으로 Redis에서 인증 검증을 수행하고,
+
+    토큰에 해당하는 사용자(`name`, `email`) 정보를 반환합니다."""
     user_data = UserRead(
         name=current_user.name,
         email=current_user.email
