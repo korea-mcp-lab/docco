@@ -26,7 +26,11 @@ async def get_my_teams(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """내가 속한 팀 목록 조회"""
+    """현재 로그인한 사용자의 **팀 목록**을 조회합니다.
+
+    사용자는 JWT 토큰을 통해 인증되며,
+
+    본인이 속한 팀(`user_id` 기반)들의 정보를 반환합니다."""
     user_id = current_user.id
     teams = await crud_team.get_teams_by_user(db=db, user_id=user_id)
     return {"data": teams}
