@@ -1,10 +1,12 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
+from sqlalchemy import func
 from datetime import timedelta
 from typing import List
 from app.models.users import User
 from app.models.teams import Team
+from app.models.user_team import user_team_association
 from app.schemas.teams import TeamCreate
 from app.core.redis_client import get_redis_client
 from app.core.config import get_setting
@@ -57,6 +59,20 @@ async def get_team_by_id(
     stmt = select(Team).where(Team.id == team_id)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
+
+
+async def get_team_member_count(
+    db: AsyncSession,
+    team_id: int
+) -> int:
+    """팀의 멤버 수 조회"""
+    stmt = (
+        select(func.count())
+        .select_from(user_team_association)
+        .where(user_team_association.c.team_id == team_id)
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one()
 
 
 async def get_teams_by_user(

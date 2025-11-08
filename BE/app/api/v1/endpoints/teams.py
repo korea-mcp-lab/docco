@@ -33,7 +33,23 @@ async def get_my_teams(
     본인이 속한 팀(`user_id` 기반)들의 정보를 반환합니다."""
     user_id = current_user.id
     teams = await crud_team.get_teams_by_user(db=db, user_id=user_id)
-    return {"data": teams}
+    
+    # 각 팀의 멤버 수 계산
+    team_reads = []
+    for team in teams:
+        member_count = await crud_team.get_team_member_count(db, team.id)
+        team_read = TeamRead(
+            id=team.id,
+            teamCode=team.teamCode,
+            projectName=team.projectName,
+            description=team.description,
+            inviteCode=team.inviteCode,
+            member_count=member_count,
+            created_at=team.created_at
+        )
+        team_reads.append(team_read)
+    
+    return {"data": team_reads}
 
 
 @router.post(
@@ -99,7 +115,7 @@ async def get_team_by_invite_code(
 
     이 API는 인증이 필요하지 않으며,
 
-    초대 링크를 통해 접속 시 프론트엔드에서 팀 정보를 미리 보여주는 용도로 사용됩니다.
+    초대 링크를 통해 접속 시 프런트엔드에서 팀 정보를 미리 보여주는 용도로 사용됩니다.
     """
     # 초대 코드로 팀 조회
     db_team = await crud_team.get_team_by_invite_code(db, invite_code)
@@ -109,7 +125,19 @@ async def get_team_by_invite_code(
             detail="유효하지 않은 초대 코드입니다."
         )
 
-    return {"data": db_team}
+    # 멤버 수 계산
+    member_count = await crud_team.get_team_member_count(db, db_team.id)
+    team_read = TeamRead(
+        id=db_team.id,
+        teamCode=db_team.teamCode,
+        projectName=db_team.projectName,
+        description=db_team.description,
+        inviteCode=db_team.inviteCode,
+        member_count=member_count,
+        created_at=db_team.created_at
+    )
+
+    return {"data": team_read}
 
 
 @router.post(
@@ -174,7 +202,20 @@ async def get_team(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="팀을 찾을 수 없습니다."
         )
-    return {"data": db_team}
+    
+    # 멤버 수 계산
+    member_count = await crud_team.get_team_member_count(db, db_team.id)
+    team_read = TeamRead(
+        id=db_team.id,
+        teamCode=db_team.teamCode,
+        projectName=db_team.projectName,
+        description=db_team.description,
+        inviteCode=db_team.inviteCode,
+        member_count=member_count,
+        created_at=db_team.created_at
+    )
+    
+    return {"data": team_read}
 
 
 @router.post(
