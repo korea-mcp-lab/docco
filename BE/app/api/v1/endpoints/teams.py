@@ -40,6 +40,17 @@ async def get_my_teams(
     "/",
     response_model=SuccessResponse[TeamRead],
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "이미 존재하는 팀 코드입니다."
+        },
+        status.HTTP_401_UNAUTHORIZED: {
+            "description": "인증되지 않은 사용자입니다."
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "description": "서버 내부 오류"
+        }
+    },
     tags=TAGS
 )
 async def create_team(
@@ -47,7 +58,13 @@ async def create_team(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """팀 생성"""
+    """
+    새로운 팀을 생성합니다.
+
+    요청으로 전달된 `teamCode` 중복 여부를 확인한 뒤,
+
+    팀을 등록하고 현재 로그인한 사용자를 해당 팀의 팀원으로 자동 추가합니다.
+    """
     # teamCode 중복 체크
     existing_team = await crud_team.get_team_by_team_code(db, team_in.teamCode)
     if existing_team:
@@ -75,7 +92,15 @@ async def get_team_by_invite_code(
     invite_code: str,
     db: AsyncSession = Depends(get_db_session)
 ):
-    """초대 코드로 팀 정보 조회"""
+    """
+    초대 코드(`inviteCode`)를 이용해 팀 정보를 조회합니다.
+
+    해당 초대 코드가 존재하지 않으면 `404 Not Found` 오류를 반환합니다.
+
+    이 API는 인증이 필요하지 않으며,
+
+    초대 링크를 통해 접속 시 프론트엔드에서 팀 정보를 미리 보여주는 용도로 사용됩니다.
+    """
     # 초대 코드로 팀 조회
     db_team = await crud_team.get_team_by_invite_code(db, invite_code)
     if not db_team:
@@ -97,7 +122,13 @@ async def join_team(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """초대 코드로 팀 가입"""
+    """
+    초대 코드(`inviteCode`)를 이용하여 팀에 가입합니다.
+
+    해당 초대 코드가 존재하지 않거나,
+
+    이미 팀에 속해 있는 사용자가 다시 가입하려는 경우 오류를 반환합니다.
+    """
     # 초대 코드로 팀 조회
     db_team = await crud_team.get_team_by_invite_code(db, invite_code)
     if not db_team:
@@ -130,7 +161,13 @@ async def get_team(
     team_id: int,
     db: AsyncSession = Depends(get_db_session)
 ):
-    """팀 정보 조회"""
+    """
+    특정 팀의 상세 정보를 조회합니다.
+
+    요청 시 전달된 `team_id`를 기반으로 DB에서 팀 정보를 검색하며,
+
+    해당 팀이 존재하지 않으면 `404 Not Found` 오류를 반환합니다.
+    """
     db_team = await crud_team.get_team_by_id(db, team_id)
     if not db_team:
         raise HTTPException(
@@ -151,7 +188,15 @@ async def create_team_invite_url(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """팀 초대 URL 생성"""
+    """
+    해당 팀의 새로운 초대 URL을 생성합니다.
+
+    이 API는 팀에 속한 사용자만 호출할 수 있으며,
+
+    새로운 초대 코드(`inviteCode`)가 생성되어 새로운 URL 형태로 반환됩니다.
+
+    기존 초대 코드는 무효화되고, 새 초대 코드가 DB에 저장됩니다.    
+    """
     # 팀 조회
     db_team = await crud_team.get_team_by_id(db, team_id)
     if not db_team:
@@ -186,6 +231,58 @@ SOURCE_NAMES = {
 }
 
 
+@router.get(
+    "/{team_id}/tokens/{source}",
+    response_model=SuccessResponse[TokenResponse],
+    tags=TAGS
+)
+async def get_token(
+    team_id: int,
+    source: TokenSource,
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
+):
+    """
+    특정 팀에 저장된 외부 서비스(API)의 연동 토큰을 조회합니다.
+
+    조회 시 해당 팀의 멤버만 접근할 수 있으며,
+
+    토큰이 존재하는지 여부(`has_token`)와 토큰 값(`api_token`)을 반환합니다.
+
+    현재 지원되는 토큰 `source`는 다음 세 가지입니다:
+
+    - `notion`
+    - `github`
+    - `mattermost`
+    """
+    # 팀 조회
+    db_team = await crud_team.get_team_by_id(db, team_id)
+    if not db_team:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="팀을 찾을 수 없습니다."
+        )
+
+    # 사용자가 해당 팀에 속해있는지 확인
+    user_id = current_user.id
+    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
+    if not is_member:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 조회할 권한이 없습니다."
+        )
+
+    # 토큰 조회
+    token = await crud_token.get_token_by_team_and_source(
+        db, team_id, source
+    )
+    
+    if token:
+        return {"data": TokenResponse(has_token=True, api_token=token.api_token)}
+    else:
+        return {"data": TokenResponse(has_token=False)}
+
+
 @router.post(
     "/{team_id}/tokens/{source}",
     response_model=SuccessResponse[dict],
@@ -199,9 +296,18 @@ async def save_token(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
-    """API 토큰 저장 (기존 토큰이 있으면 업데이트)
-    
-    - **source**: notion, github, mattermost 중 하나
+    """
+    특정 팀에 대해 외부 서비스 API 토큰을 저장하거나, 기존 토큰이 있으면 업데이트합니다.
+
+    이 API는 **해당 팀의 팀원만** 호출할 수 있으며,
+
+    `source` 값에 따라 연동 서비스 유형을 지정합니다.
+
+    현재 지원되는 서비스는 아래 세 가지입니다:
+
+    - `notion`
+    - `github`
+    - `mattermost`
     """
     # 팀 조회
     db_team = await crud_team.get_team_by_id(db, team_id)
@@ -231,46 +337,3 @@ async def save_token(
     
     message = f"{SOURCE_NAMES[source]} 토큰이 {'업데이트' if existing_token else '저장'}되었습니다."
     return {"data": {"message": message, "team_id": team_id}}
-
-
-@router.get(
-    "/{team_id}/tokens/{source}",
-    response_model=SuccessResponse[TokenResponse],
-    tags=TAGS
-)
-async def get_token(
-    team_id: int,
-    source: TokenSource,
-    current_user = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session)
-):
-    """API 토큰 조회
-    
-    - **source**: notion, github, mattermost 중 하나
-    """
-    # 팀 조회
-    db_team = await crud_team.get_team_by_id(db, team_id)
-    if not db_team:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="팀을 찾을 수 없습니다."
-        )
-
-    # 사용자가 해당 팀에 속해있는지 확인
-    user_id = current_user.id
-    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
-    if not is_member:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 조회할 권한이 없습니다."
-        )
-
-    # 토큰 조회
-    token = await crud_token.get_token_by_team_and_source(
-        db, team_id, source
-    )
-    
-    if token:
-        return {"data": TokenResponse(has_token=True, api_token=token.api_token)}
-    else:
-        return {"data": TokenResponse(has_token=False)}
