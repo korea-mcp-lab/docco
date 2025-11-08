@@ -17,6 +17,7 @@ class TeamRead(TeamBase):
     """팀 조회 응답 스키마"""
     id: int
     inviteCode: str
+    member_count: int
     created_at: datetime | None = None
 
     class Config:

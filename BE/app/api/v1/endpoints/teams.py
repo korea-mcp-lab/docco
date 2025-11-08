@@ -33,7 +33,23 @@ async def get_my_teams(
     본인이 속한 팀(`user_id` 기반)들의 정보를 반환합니다."""
     user_id = current_user.id
     teams = await crud_team.get_teams_by_user(db=db, user_id=user_id)
-    return {"data": teams}
+    
+    # 각 팀의 멤버 수 계산
+    team_reads = []
+    for team in teams:
+        member_count = await crud_team.get_team_member_count(db, team.id)
+        team_read = TeamRead(
+            id=team.id,
+            teamCode=team.teamCode,
+            projectName=team.projectName,
+            description=team.description,
+            inviteCode=team.inviteCode,
+            member_count=member_count,
+            created_at=team.created_at
+        )
+        team_reads.append(team_read)
+    
+    return {"data": team_reads}
 
 
 @router.post(
@@ -99,7 +115,7 @@ async def get_team_by_invite_code(
 
     이 API는 인증이 필요하지 않으며,
 
-    초대 링크를 통해 접속 시 프론트엔드에서 팀 정보를 미리 보여주는 용도로 사용됩니다.
+    초대 링크를 통해 접속 시 프런트엔드에서 팀 정보를 미리 보여주는 용도로 사용됩니다.
     """
     # 초대 코드로 팀 조회
     db_team = await crud_team.get_team_by_invite_code(db, invite_code)
@@ -109,7 +125,19 @@ async def get_team_by_invite_code(
             detail="유효하지 않은 초대 코드입니다."
         )
 
-    return {"data": db_team}
+    # 멤버 수 계산
+    member_count = await crud_team.get_team_member_count(db, db_team.id)
+    team_read = TeamRead(
+        id=db_team.id,
+        teamCode=db_team.teamCode,
+        projectName=db_team.projectName,
+        description=db_team.description,
+        inviteCode=db_team.inviteCode,
+        member_count=member_count,
+        created_at=db_team.created_at
+    )
+
+    return {"data": team_read}
 
 
 @router.post(
@@ -174,7 +202,60 @@ async def get_team(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="팀을 찾을 수 없습니다."
         )
-    return {"data": db_team}
+    
+    # 멤버 수 계산
+    member_count = await crud_team.get_team_member_count(db, db_team.id)
+    team_read = TeamRead(
+        id=db_team.id,
+        teamCode=db_team.teamCode,
+        projectName=db_team.projectName,
+        description=db_team.description,
+        inviteCode=db_team.inviteCode,
+        member_count=member_count,
+        created_at=db_team.created_at
+    )
+    
+    return {"data": team_read}
+
+
+@router.delete(
+    "/leave/{team_id}",
+    response_model=SuccessResponse[dict],
+    tags=TAGS
+)
+async def leave_team(
+    team_id: int,
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
+):
+    """
+    현재 로그인한 사용자가 특정 팀에서 탈퇴합니다.
+
+    해당 팀이 존재하지 않거나, 사용자가 그 팀에 속해 있지 않다면 오류를 반환합니다.
+
+    성공 시 탈퇴 완료 메시지와 `team_id`를 반환합니다.
+    """
+    # 팀 조회
+    db_team = await crud_team.get_team_by_id(db, team_id)
+    if not db_team:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="팀을 찾을 수 없습니다."
+        )
+
+    # 사용자가 해당 팀에 속해있는지 확인
+    user_id = current_user.id
+    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
+    if not is_member:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="해당 팀에 속해있지 않습니다."
+        )
+
+    # 팀에서 사용자 제거
+    await crud_team.remove_user_from_team(db, user_id, team_id)
+
+    return {"data": {"message": "팀에서 탈퇴했습니다.", "team_id": team_id}}
 
 
 @router.post(
