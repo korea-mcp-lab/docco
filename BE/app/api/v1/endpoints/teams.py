@@ -218,6 +218,46 @@ async def get_team(
     return {"data": team_read}
 
 
+@router.delete(
+    "/leave/{team_id}",
+    response_model=SuccessResponse[dict],
+    tags=TAGS
+)
+async def leave_team(
+    team_id: int,
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
+):
+    """
+    현재 로그인한 사용자가 특정 팀에서 탈퇴합니다.
+
+    해당 팀이 존재하지 않거나, 사용자가 그 팀에 속해 있지 않다면 오류를 반환합니다.
+
+    성공 시 탈퇴 완료 메시지와 `team_id`를 반환합니다.
+    """
+    # 팀 조회
+    db_team = await crud_team.get_team_by_id(db, team_id)
+    if not db_team:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="팀을 찾을 수 없습니다."
+        )
+
+    # 사용자가 해당 팀에 속해있는지 확인
+    user_id = current_user.id
+    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
+    if not is_member:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="해당 팀에 속해있지 않습니다."
+        )
+
+    # 팀에서 사용자 제거
+    await crud_team.remove_user_from_team(db, user_id, team_id)
+
+    return {"data": {"message": "팀에서 탈퇴했습니다.", "team_id": team_id}}
+
+
 @router.post(
     "/{team_id}/invite-url",
     response_model=SuccessResponse[TeamInviteUrl],
