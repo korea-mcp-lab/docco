@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import func
 from fastapi import HTTPException, status 
+from datetime import datetime
 
 from app.models.enums import DocumentStatus, DocumentCategory 
 from app.models.documents import Document
@@ -60,8 +61,10 @@ async def update_document(
 
 async def list_documents(
     db: AsyncSession, 
-    team_id: int,
-    category: Optional[DocumentCategory] = None 
+    team_id: Optional[int] = None,
+    category: Optional[DocumentCategory] = None,
+    status: Optional[DocumentStatus] = None,
+    updated_since: Optional[datetime] = None
 ) -> List[Document]:
     
     stmt = select(Document).where(Document.team_id == team_id)
