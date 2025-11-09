@@ -1,3 +1,4 @@
+import httpx
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from starlette.middleware.cors import CORSMiddleware
@@ -5,9 +6,9 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sshtunnel import SSHTunnelForwarder
 
-from app.api.v1.endpoints import auths, teams, chats, docco
+from app.api.v1.endpoints import auths, teams, chats, docco, mattermost
 from app.db.session import db_engine 
-from app.db.base import Base        
+from app.db.base import Base
 from app.core import error_handlers
 
 from app.core.config import get_setting
@@ -30,6 +31,12 @@ async def lifespan(app: FastAPI):
     )
     tunnel.start()
     print(f"[SSH] 터널 연결 완료 → {settings.LOCAL_BIND_HOST}:{settings.LOCAL_BIND_PORT}")
+
+    app.state.mattermost_http_client = httpx.AsyncClient(
+        base_url=settings.MATTERMOST_API_URL,
+        timeout=10.0
+    )
+    print(f"[STARTUP] Mattermost 클라이언트 풀 생성 완료: {settings.MATTERMOST_API_URL}")
 
     async with db_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all) 
@@ -60,6 +67,7 @@ app.include_router(auths.router, prefix="/auths")
 app.include_router(teams.router, prefix="/teams")
 app.include_router(chats.router, prefix="/chats")
 app.include_router(docco.router, prefix="/docco")
+app.include_router(mattermost.router, prefix="/mm")
 
 app.add_middleware(
     CORSMiddleware, 

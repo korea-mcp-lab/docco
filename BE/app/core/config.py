@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     SSAFY_USER_API_BASE: str
     SSAFY_API_KEY: str
 
+    # Mattermost 연동 설정
+    MATTERMOST_API_URL: str
+    MATTERMOST_BOT_TOKEN: str
+
     class Config:
         env_file = f".env.{ENV}"
         env_file_encoding = "utf-8"
