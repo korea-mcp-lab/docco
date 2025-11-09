@@ -17,6 +17,7 @@ class TeamRead(TeamBase):
     """팀 조회 응답 스키마"""
     id: int
     inviteCode: str
+    member_count: int
     created_at: datetime | None = None
 
     class Config:
@@ -28,22 +29,7 @@ class TeamInviteUrl(BaseModel):
     inviteUrl: str
 
 
-class TokenResponseBase(BaseModel):
-    """토큰 응답 기본 스키마"""
+class TokenResponse(BaseModel):
+    """토큰 응답 스키마"""
     has_token: bool
     api_token: str | None = None
-
-
-class NotionTokenResponse(TokenResponseBase):
-    """노션 토큰 조회 응답 스키마"""
-    pass
-
-
-class GitHubTokenResponse(TokenResponseBase):
-    """GitHub 토큰 조회 응답 스키마"""
-    pass
-
-
-class MattermostTokenResponse(TokenResponseBase):
-    """Mattermost 토큰 조회 응답 스키마"""
-    pass
