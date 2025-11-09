@@ -7,3 +7,4 @@ from app.models.user_team import user_team_association  # N:M 관계 테이블
 from app.models.chatrooms import ChatRoom
 from app.models.messages import Message
 from app.models.documents import Document
+from app.models.user_document_view import UserDocumentView

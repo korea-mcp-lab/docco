@@ -80,3 +80,16 @@ async def stat_category(
         user=current_user
     )
     return {"data": stats}
+
+@router.get("/recent", response_model=SuccessResponse[List[DocumentRead]], tags=TAGS)
+async def list_recent_documents(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+    limit: int = 10 
+):
+    docs = await crud_documents.list_recently_viewed_documents(
+        db=db,
+        user=current_user,
+        limit=limit
+    )
+    return {"data": docs}
