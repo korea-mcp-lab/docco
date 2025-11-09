@@ -1,5 +1,16 @@
 from pydantic import BaseModel
 from datetime import datetime
+from typing import List
+
+
+class TeamMember(BaseModel):
+    """팀원 정보 스키마"""
+    id: int
+    name: str
+    email: str
+
+    class Config:
+        from_attributes = True
 
 
 class TeamBase(BaseModel):
@@ -25,6 +36,7 @@ class TeamRead(TeamBase):
     id: int
     inviteCode: str
     member_count: int
+    members: List[TeamMember] = []
     created_at: datetime | None = None
 
     class Config:

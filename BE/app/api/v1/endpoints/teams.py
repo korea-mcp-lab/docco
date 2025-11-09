@@ -9,7 +9,8 @@ from app.schemas.teams import (
     TeamRead, 
     TeamUpdate,
     TeamInviteUrl, 
-    TokenResponse
+    TokenResponse,
+    TeamMember
 )
 from app.schemas.response import SuccessResponse
 from app.models.tokens import TokenSource
@@ -228,8 +229,9 @@ async def get_team(
             detail="팀을 찾을 수 없습니다."
         )
     
-    # 멤버 수 계산
+    # 멤버 수 계산 및 팀원 목록 추가
     member_count = await crud_team.get_team_member_count(db, db_team.id)
+    members = [TeamMember(id=user.id, name=user.name, email=user.email) for user in db_team.users]
     team_read = TeamRead(
         id=db_team.id,
         teamCode=db_team.teamCode,
@@ -237,6 +239,7 @@ async def get_team(
         description=db_team.description,
         inviteCode=db_team.inviteCode,
         member_count=member_count,
+        members=members,
         created_at=db_team.created_at
     )
     
