@@ -37,9 +37,49 @@ export const getStatusBadge = (status: string) => {
       return <span className="px-2 py-1 text-xs bg-green-100 text-green-800 rounded-full">완료</span>;
     case 'draft':
       return <span className="px-2 py-1 text-xs bg-yellow-100 text-yellow-800 rounded-full">초안</span>;
-    case 'review':
+    case 'editing':
       return <span className="px-2 py-1 text-xs bg-blue-100 text-blue-800 rounded-full">검토중</span>;
     default:
       return null;
   }
 };
+
+// 통계 카드 설정
+export interface StatCard {
+  label: string;
+  category: string | null;
+  bgColor: string;
+  iconColor: string;
+  icon: string;
+}
+
+export const getStatCards = (): StatCard[] => [
+  {
+    label: '전체 문서',
+    category: null,
+    bgColor: 'bg-blue-100',
+    iconColor: 'text-blue-600',
+    icon: 'ri-file-text-line'
+  },
+  {
+    label: '회의록',
+    category: 'meeting',
+    bgColor: 'bg-green-100',
+    iconColor: 'text-green-600',
+    icon: 'ri-team-line'
+  },
+  {
+    label: '회고록',
+    category: 'retrospective',
+    bgColor: 'bg-purple-100',
+    iconColor: 'text-purple-600',
+    icon: 'ri-feedback-line'
+  },
+  {
+    label: '기술문서',
+    category: 'technical',
+    bgColor: 'bg-orange-100',
+    iconColor: 'text-orange-600',
+    icon: 'ri-code-box-line'
+  }
+];

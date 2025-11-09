@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Input from '../common/Input';
 import { getTypeIcon, getTypeName, getStatusBadge } from '../../utils/documentUtils';
+import { getDocs } from '../../api/docs';
+import type { Document } from '../../api/docs';
+import { formatTimeAgo } from '../../utils/dateFormat';
 
 interface DocumentViewProps {
   documentType: string;
@@ -15,87 +18,59 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // 문서 데이터 (예시)
-  const getDocuments = () => {
-    const allDocuments = [
-      {
-        id: '1',
-        title: '2024년 1분기 프로젝트 회고록',
-        type: 'retrospective',
-        content: '이번 분기 동안 진행된 주요 프로젝트들에 대한 회고와 개선사항을 정리했습니다...',
-        author: '김개발',
-        lastModified: '2시간 전',
-        tags: ['회고', '프로젝트', '개선사항'],
-        status: 'completed'
-      },
-      {
-        id: '2',
-        title: 'React 18 마이그레이션 가이드',
-        type: 'technical',
-        content: 'React 18로 업그레이드하는 과정에서 발생할 수 있는 이슈들과 해결방법을 정리...',
-        author: '이프론트',
-        lastModified: '5시간 전',
-        tags: ['React', '마이그레이션', '업그레이드'],
-        status: 'draft'
-      },
-      {
-        id: '3',
-        title: '주간 팀 미팅 - 2024.01.15',
-        type: 'meeting',
-        content: '이번 주 진행사항과 다음 주 계획에 대해 논의했습니다...',
-        author: '박매니저',
-        lastModified: '1일 전',
-        tags: ['미팅', '진행사항', '계획'],
-        status: 'completed'
-      },
-      {
-        id: '4',
-        title: 'API 설계 문서 v2.0',
-        type: 'technical',
-        content: '새로운 API 엔드포인트 설계와 데이터 구조를 정의했습니다...',
-        author: '최백엔드',
-        lastModified: '2일 전',
-        tags: ['API', '설계', '백엔드'],
-        status: 'review'
-      },
-      {
-        id: '5',
-        title: '스프린트 회고 - Sprint 12',
-        type: 'retrospective',
-        content: '12번째 스프린트에서 달성한 목표와 개선점을 분석했습니다...',
-        author: '김개발',
-        lastModified: '3일 전',
-        tags: ['스프린트', '회고', 'Agile'],
-        status: 'completed'
-      },
-      {
-        id: '6',
-        title: '클라이언트 요구사항 정리',
-        type: 'meeting',
-        content: '클라이언트와의 미팅에서 논의된 새로운 요구사항들을 정리했습니다...',
-        author: '박매니저',
-        lastModified: '4일 전',
-        tags: ['클라이언트', '요구사항', '미팅'],
-        status: 'completed'
+  // 문서 목록 조회
+  useEffect(() => {
+    const fetchDocuments = async () => {
+      if (!teamId) return;
+
+      try {
+        setLoading(true);
+        const params: {
+          team_id: number;
+          category?: string;
+          day_before?: number;
+        } = { 
+          team_id: Number(teamId),
+          day_before: 30 // 최근 30일
+        };
+        
+        // documentType이 'all'이 아니면 category 필터 추가
+        if (documentType !== 'all') {
+          params.category = documentType;
+        }
+
+        const docs = await getDocs(params);
+        
+        // 정렬 적용
+        const sortedDocs = [...docs];
+        if (sortBy === 'recent') {
+          sortedDocs.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+        } else if (sortBy === 'title') {
+          sortedDocs.sort((a, b) => a.title.localeCompare(b.title));
+        }
+        
+        setDocuments(sortedDocs);
+      } catch (error) {
+        console.error('문서 목록 조회 실패:', error);
+      } finally {
+        setLoading(false);
       }
-    ];
+    };
 
-    if (documentType === 'all') {
-      return allDocuments;
-    }
-    return allDocuments.filter(doc => doc.type === documentType);
-  };
+    fetchDocuments();
+  }, [teamId, documentType, sortBy]);
 
-  const documents = getDocuments();
+  // 검색 필터링
   const filteredDocuments = documents.filter(doc =>
     doc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    doc.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    doc.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()))
+    doc.content.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const handleDocumentClick = (documentId: string, docType: string) => {
-    navigate(`/docco/${teamId}/${docType}/${documentId}`);
+  const handleDocumentClick = (documentId: number, docCategory: string) => {
+    navigate(`/docco/${teamId}/${docCategory}/${documentId}`);
   };
 
   return (
@@ -160,32 +135,33 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
       </Card>
 
       {/* 문서 목록 */}
-      {viewMode === 'grid' ? (
+      {loading ? (
+        <Card>
+          <div className="flex justify-center items-center py-12">
+            <i className="ri-loader-4-line animate-spin text-3xl text-gray-400"></i>
+          </div>
+        </Card>
+      ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredDocuments.map((doc) => (
-            <Card key={doc.id} hover onClick={() => handleDocumentClick(doc.id, doc.type)} className="cursor-pointer">
+            <Card key={doc.id} hover onClick={() => handleDocumentClick(doc.id, doc.category)} className="cursor-pointer">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center space-x-2">
-                  <i className={`${getTypeIcon(doc.type)} text-gray-600`}></i>
-                  <span className="text-sm text-gray-500">{getTypeName(doc.type)}</span>
+                  <i className={`${getTypeIcon(doc.category)} text-gray-600`}></i>
+                  <span className="text-sm text-gray-500">{getTypeName(doc.category)}</span>
                 </div>
                 {getStatusBadge(doc.status)}
               </div>
               
               <h3 className="font-semibold text-gray-900 mb-2 line-clamp-2">{doc.title}</h3>
-              <p className="text-gray-600 text-sm mb-4 line-clamp-3">{doc.content}</p>
+              <p className="text-gray-600 text-sm mb-4 line-clamp-2 min-h-[2.5rem]">{doc.content}</p>
               
-              <div className="flex flex-wrap gap-1 mb-4">
-                {doc.tags.slice(0, 3).map((tag) => (
-                  <span key={tag} className="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">
-                    {tag}
-                  </span>
-                ))}
-              </div>
-              
-              <div className="flex items-center justify-between text-sm text-gray-500">
-                <span>{doc.author}</span>
-                <span>{doc.lastModified}</span>
+              <div className="flex items-center justify-between text-sm text-gray-500 mt-4">
+                <span className="flex items-center space-x-1">
+                  <i className="ri-folder-3-line"></i>
+                  <span>{doc.source_type}</span>
+                </span>
+                <span>{formatTimeAgo(doc.updated_at)}</span>
               </div>
             </Card>
           ))}
@@ -197,30 +173,26 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
               <div 
                 key={doc.id} 
                 className="p-6 hover:bg-gray-50 cursor-pointer"
-                onClick={() => handleDocumentClick(doc.id, doc.type)}
+                onClick={() => handleDocumentClick(doc.id, doc.category)}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex-1">
                     <div className="flex items-center space-x-3 mb-2">
-                      <i className={`${getTypeIcon(doc.type)} text-gray-600`}></i>
+                      <i className={`${getTypeIcon(doc.category)} text-gray-600`}></i>
                       <h3 className="font-semibold text-gray-900">{doc.title}</h3>
                       {getStatusBadge(doc.status)}
                     </div>
                     
-                    <p className="text-gray-600 text-sm mb-3 line-clamp-2">{doc.content}</p>
+                    <p className="text-gray-600 text-sm mb-3 line-clamp-2 min-h-[2.5rem]">{doc.content}</p>
                     
                     <div className="flex items-center justify-between">
-                      <div className="flex flex-wrap gap-1">
-                        {doc.tags.slice(0, 4).map((tag) => (
-                          <span key={tag} className="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">
-                            {tag}
-                          </span>
-                        ))}
+                      <div className="flex items-center space-x-1 text-sm text-gray-500">
+                        <i className="ri-folder-3-line"></i>
+                        <span>{doc.source_type}</span>
                       </div>
                       
-                      <div className="flex items-center space-x-4 text-sm text-gray-500">
-                        <span>{doc.author}</span>
-                        <span>{doc.lastModified}</span>
+                      <div className="text-sm text-gray-500">
+                        {formatTimeAgo(doc.updated_at)}
                       </div>
                     </div>
                   </div>
@@ -232,7 +204,7 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
         </Card>
       )}
 
-      {filteredDocuments.length === 0 && (
+      {!loading && filteredDocuments.length === 0 && (
         <Card className="text-center py-12">
           <i className="ri-file-text-line text-4xl text-gray-300 mb-4"></i>
           <h3 className="text-lg font-medium text-gray-900 mb-2">문서가 없습니다</h3>

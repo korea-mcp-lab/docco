@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { getMyTeams, type Team as ApiTeam } from '../../api/teams';
+import { getDocStatsByCategory, type CategoryStat } from '../../api/docs';
 
 interface SidebarProps {
   mode: 'documents' | 'chat';
@@ -14,6 +15,7 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
   const [showTeamDropdown, setShowTeamDropdown] = useState(false);
   const [teams, setTeams] = useState<ApiTeam[]>([]);
   const [loading, setLoading] = useState(true);
+  const [categoryStats, setCategoryStats] = useState<CategoryStat[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
   const { teamId } = useParams();
@@ -44,6 +46,22 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
     fetchTeams();
   }, []);
 
+  // 카테고리별 문서 통계 가져오기
+  useEffect(() => {
+    const fetchCategoryStats = async () => {
+      if (!teamId) return;
+
+      try {
+        const stats = await getDocStatsByCategory(Number(teamId));
+        setCategoryStats(stats);
+      } catch (error) {
+        console.error('카테고리별 통계 조회 실패:', error);
+      }
+    };
+
+    fetchCategoryStats();
+  }, [teamId]);
+
   // 현재 선택된 팀
   const currentTeam = teams.find(team => String(team.id) === teamId) || teams[0];
 
@@ -51,14 +69,23 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
     navigate(`/docco/${newTeamId}`);
     setShowTeamDropdown(false);
   };
+
+  // 카테고리별 문서 개수 가져오기
+  const getCategoryCount = (category: string): number => {
+    const stat = categoryStats.find(s => s.category === category);
+    return stat ? stat.count : 0;
+  };
+
+  // 전체 문서 개수
+  const totalDocs = categoryStats.reduce((sum, stat) => sum + stat.count, 0);
   
-  // 문서 분류 예시 데이터
+  // 문서 분류 데이터 (실제 개수 반영)
   const documentTypes = [
-    { id: 'all', name: '전체 문서', icon: 'ri-file-list-3-line', count: 156 },
-    { id: 'meeting', name: '회의록', icon: 'ri-team-line', count: 45 },
-    { id: 'retrospective', name: '회고록', icon: 'ri-feedback-line', count: 23 },
-    { id: 'technical', name: '기술문서', icon: 'ri-code-box-line', count: 88 },
-    { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: 0 }
+    { id: 'all', name: '전체 문서', icon: 'ri-file-list-3-line', count: totalDocs },
+    { id: 'meeting', name: '회의록', icon: 'ri-team-line', count: getCategoryCount('meeting') },
+    { id: 'retrospective', name: '회고록', icon: 'ri-feedback-line', count: getCategoryCount('retrospective') },
+    { id: 'technical', name: '기술문서', icon: 'ri-code-box-line', count: getCategoryCount('technical') },
+    { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: getCategoryCount('spec') }
   ];
 
   // 채팅 예시 데이터

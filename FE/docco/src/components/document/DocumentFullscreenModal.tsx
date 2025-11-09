@@ -5,8 +5,6 @@ interface DocumentFullscreenModalProps {
   onClose: () => void;
   document: {
     title: string;
-    author: string;
-    updatedAt: string;
     content: string;
   };
 }
@@ -22,20 +20,10 @@ export default function DocumentFullscreenModal({
     <div className="fixed inset-0 z-50 bg-white overflow-hidden">
       {/* 모달 헤더 */}
       <div className="sticky top-0 bg-white border-b border-gray-200 shadow-sm z-10">
-        <div className="max-w-5xl mx-auto px-6 py-4">
+        <div className="max-w-5xl mx-auto px-6 py-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">{document.title}</h2>
-              <div className="flex items-center space-x-4 text-xs text-gray-500 mt-1">
-                <span className="flex items-center">
-                  <i className="ri-user-line mr-1"></i>
-                  {document.author}
-                </span>
-                <span className="flex items-center">
-                  <i className="ri-calendar-line mr-1"></i>
-                  {document.updatedAt}
-                </span>
-              </div>
+              <h2 className="text-xl font-semibold text-gray-900">{document.title}</h2>
             </div>
             <button
               onClick={onClose}
