@@ -6,6 +6,7 @@ import CreateTeamModal from '../components/teams/CreateTeamModal';
 import TeamCreatedModal from '../components/teams/TeamCreatedModal';
 import type { TeamFormData } from '../components/teams/CreateTeamModal';
 import { getMyTeams, createTeam, createTeamInviteUrl, type Team as ApiTeam } from '../api/teams';
+import { formatDateKorean } from '../utils/dateFormat';
 
 export default function TeamsPage() {
   const navigate = useNavigate();
@@ -17,12 +18,13 @@ export default function TeamsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // API로 팀 목록 가져오기
+  // 팀 목록 가져오기
   useEffect(() => {
     const fetchTeams = async () => {
       try {
         setLoading(true);
         const data = await getMyTeams();
+        console.log('팀 목록 불러오기 성공:', data);
         setTeams(data);
         setError(null);
       } catch (err) {
@@ -36,18 +38,22 @@ export default function TeamsPage() {
     fetchTeams();
   }, []);
 
+  // 팀 카드 클릭 핸들러
   const handleTeamClick = (teamId: number) => {
     navigate(`/docco/${teamId}`);
   };
 
+  // 새 팀 만들기 핸들러
   const handleCreateTeam = () => {
     setIsCreateModalOpen(true);
   };
 
+  // 새 팀 만들기 모달 닫기 핸들러
   const handleCloseModal = () => {
     setIsCreateModalOpen(false);
   };
 
+  // 새 팀 제출 핸들러
   const handleSubmitTeam = async (teamData: TeamFormData) => {
     try {
       setLoading(true);
@@ -88,10 +94,12 @@ export default function TeamsPage() {
     }
   };
 
+  // 팀 생성 완료 모달 닫기 핸들러
   const handleCloseSuccessModal = () => {
     setIsSuccessModalOpen(false);
   };
 
+  // 대시보드로 이동 핸들러
   const handleGoToDashboard = () => {
     setIsSuccessModalOpen(false);
     navigate(`/docco/${newTeamId}`);
@@ -160,10 +168,10 @@ export default function TeamsPage() {
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex-1">
                       <h3 className="text-xl font-bold text-gray-900 mb-1">
-                        {team.teamCode}
-                      </h3>
-                      <p className="text-sm text-gray-600">
                         {team.projectName}
+                      </h3>
+                      <p className="text-md text-gray-600">
+                        {team.teamCode}
                       </p>
                     </div>
                     <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">
@@ -172,9 +180,23 @@ export default function TeamsPage() {
                   </div>
 
                   {/* 설명 */}
-                  <p className="text-gray-600 text-sm mb-3 line-clamp-2">
+                  <p className="text-gray-600 text-sm mb-4 line-clamp-2 flex-1">
                     {team.description || '팀 설명이 없습니다'}
                   </p>
+
+                  {/* 팀 정보 (멤버 수 & 생성일) */}
+                  <div className="flex items-center gap-4 text-sm text-gray-500 pt-3">
+                    <div className="flex items-center gap-1.5">
+                      <i className="ri-team-line text-base"></i>
+                      <span>{team.member_count}명</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <i className="ri-calendar-line text-base"></i>
+                      <span>
+                        {formatDateKorean(team.created_at)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </Card>
             ))}
