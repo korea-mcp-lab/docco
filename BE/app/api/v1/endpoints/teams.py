@@ -7,8 +7,10 @@ from app.core.auth import get_current_user
 from app.schemas.teams import (
     TeamCreate, 
     TeamRead, 
+    TeamUpdate,
     TeamInviteUrl, 
-    TokenResponse
+    TokenResponse,
+    TeamMember
 )
 from app.schemas.response import SuccessResponse
 from app.models.tokens import TokenSource
@@ -227,8 +229,9 @@ async def get_team(
             detail="팀을 찾을 수 없습니다."
         )
     
-    # 멤버 수 계산
+    # 멤버 수 계산 및 팀원 목록 추가
     member_count = await crud_team.get_team_member_count(db, db_team.id)
+    members = [TeamMember(id=user.id, name=user.name, email=user.email) for user in db_team.users]
     team_read = TeamRead(
         id=db_team.id,
         teamCode=db_team.teamCode,
@@ -236,9 +239,79 @@ async def get_team(
         description=db_team.description,
         inviteCode=db_team.inviteCode,
         member_count=member_count,
+        members=members,
         created_at=db_team.created_at
     )
     
+    return {"data": team_read}
+
+
+@router.patch(
+    "/{team_id}",
+    response_model=SuccessResponse[TeamRead],
+    tags=TAGS
+)
+async def update_team(
+    team_id: int,
+    team_update: TeamUpdate,
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
+):
+    """
+    특정 팀의 정보를 수정합니다.
+
+    팀 이름(`teamCode`), 프로젝트 이름(`projectName`), 프로젝트 설명(`description`)을 수정할 수 있습니다.
+
+    이 API는 **해당 팀의 팀원만** 호출할 수 있습니다.
+
+    수정하고자 하는 필드만 전달하면 되며, 전달하지 않은 필드는 변경되지 않습니다.
+    """
+    # 팀 조회
+    db_team = await crud_team.get_team_by_id(db, team_id)
+    if not db_team:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="팀을 찾을 수 없습니다."
+        )
+
+    # 사용자가 해당 팀에 속해있는지 확인
+    user_id = current_user.id
+    is_member = await crud_team.is_user_in_team(db, user_id, team_id)
+    if not is_member:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="해당 팀을 수정할 권한이 없습니다."
+        )
+
+    # teamCode 중복 체크 (변경하려는 경우에만)
+    if team_update.teamCode is not None and team_update.teamCode != db_team.teamCode:
+        existing_team = await crud_team.get_team_by_team_code(db, team_update.teamCode)
+        if existing_team:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="이미 존재하는 팀 코드입니다."
+            )
+
+    # 팀 정보 업데이트
+    updated_team = await crud_team.update_team(db, team_id, team_update)
+    if not updated_team:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="팀 정보 수정에 실패했습니다."
+        )
+
+    # 멤버 수 계산
+    member_count = await crud_team.get_team_member_count(db, updated_team.id)
+    team_read = TeamRead(
+        id=updated_team.id,
+        teamCode=updated_team.teamCode,
+        projectName=updated_team.projectName,
+        description=updated_team.description,
+        inviteCode=updated_team.inviteCode,
+        member_count=member_count,
+        created_at=updated_team.created_at
+    )
+
     return {"data": team_read}
 
 

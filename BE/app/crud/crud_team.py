@@ -7,7 +7,7 @@ from typing import List
 from app.models.users import User
 from app.models.teams import Team
 from app.models.user_team import user_team_association
-from app.schemas.teams import TeamCreate
+from app.schemas.teams import TeamCreate, TeamUpdate
 from app.core.redis_client import get_redis_client
 from app.core.config import get_setting
 import secrets
@@ -140,6 +140,29 @@ async def create_team(
         str(db_team.id)  # 팀 ID를 문자열로 저장
     )
 
+    return db_team
+
+
+async def update_team(
+    db: AsyncSession,
+    team_id: int,
+    team_update: TeamUpdate
+) -> Team | None:
+    """
+    팀 정보 수정 (teamCode, projectName, description)
+    변경된 필드만 업데이트합니다.
+    """
+    db_team = await get_team_by_id(db, team_id)
+    if not db_team:
+        return None
+    
+    # 변경된 필드만 업데이트
+    update_data = team_update.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(db_team, field, value)
+    
+    await db.commit()
+    await db.refresh(db_team)
     return db_team
 
 
