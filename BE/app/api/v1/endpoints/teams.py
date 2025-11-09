@@ -96,7 +96,19 @@ async def create_team(
     user_id = current_user.id
     await crud_team.add_user_to_team(db, user_id, db_team.id)
 
-    return {"data": db_team}
+    # 멤버 수 계산 (현재는 생성자 1명)
+    member_count = await crud_team.get_team_member_count(db, db_team.id)
+    team_read = TeamRead(
+        id=db_team.id,
+        teamCode=db_team.teamCode,
+        projectName=db_team.projectName,
+        description=db_team.description,
+        inviteCode=db_team.inviteCode,
+        member_count=member_count,
+        created_at=db_team.created_at
+    )
+
+    return {"data": team_read}
 
 
 @router.get(
@@ -177,7 +189,19 @@ async def join_team(
     # 팀에 추가
     await crud_team.add_user_to_team(db, user_id, db_team.id)
 
-    return {"data": db_team}
+    # 멤버 수 계산 (가입 후 최신 멤버 수)
+    member_count = await crud_team.get_team_member_count(db, db_team.id)
+    team_read = TeamRead(
+        id=db_team.id,
+        teamCode=db_team.teamCode,
+        projectName=db_team.projectName,
+        description=db_team.description,
+        inviteCode=db_team.inviteCode,
+        member_count=member_count,
+        created_at=db_team.created_at
+    )
+
+    return {"data": team_read}
 
 
 @router.get(
