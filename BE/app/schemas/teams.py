@@ -13,6 +13,13 @@ class TeamCreate(TeamBase):
     pass
 
 
+class TeamUpdate(BaseModel):
+    """팀 수정 요청 스키마"""
+    teamCode: str | None = None
+    projectName: str | None = None
+    description: str | None = None
+
+
 class TeamRead(TeamBase):
     """팀 조회 응답 스키마"""
     id: int
