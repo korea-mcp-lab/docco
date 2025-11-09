@@ -57,7 +57,7 @@ MarkupSafe==3.0.3
 mcp==1.20.0
 mdurl==0.1.2
 more-itertools==10.8.0
-ngrok==1.5.1; platform_system == "Windows"
+# ngrok==1.5.1; platform_system == "Windows"
 notion-client==2.7.0
 openai==2.7.0
 openapi-pydantic==0.5.1
@@ -73,6 +73,7 @@ py-key-value-aio==0.2.8
 py-key-value-shared==0.2.8
 pycparser==2.23
 pydantic==2.12.3
+pinecone==7.3.0
 pydantic-settings==2.11.0
 pydantic_core==2.41.4
 PyGithub==2.8.1

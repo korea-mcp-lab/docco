@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     SSAFY_AUTH_URL: str
     SSAFY_USER_API_BASE: str
     SSAFY_API_KEY: str
+    
+    # Upstage 설정
+    UPSTAGE_API_KEY: str | None = None
+    
+    # Pinecone 설정
+    PINECONE_API_KEY: str | None = None
+    PINECONE_ENVIRONMENT: str | None = None
+    PINECONE_INDEX_NAME: str | None = None
 
     class Config:
         env_file = f".env.{ENV}"

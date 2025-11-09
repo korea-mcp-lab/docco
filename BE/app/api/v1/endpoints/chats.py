@@ -2,18 +2,17 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
-import json
 from app.core.auth import get_current_user
+from app.core.graph import run_agent_graph
 import json
 import asyncio
 
-from app.db.session import get_db_session, AsyncSessionFactory
+from app.db.session import get_db_session
 from app.crud import crud_chat
 from app.schemas.chatrooms import (
     ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
 )
 from app.schemas.response import SuccessResponse
-from app.agent_factory import create_dynamic_agent
 
 router = APIRouter()
 TAGS = ["Chat"]
@@ -105,7 +104,7 @@ async def send_chat_and_stream(
         user_id=current_user.id
     )
 
-    generator = _ai_agent_stream(message_in.content, chat_room_id)
+    generator = _ai_agent_stream(message_in.content, chat_room_id, db)
 
     return StreamingResponse(generator, media_type="text/event-stream")
 
@@ -116,6 +115,7 @@ async def send_chat_and_stream(
     status_code=status.HTTP_200_OK, 
     tags=TAGS
 )
+
 async def delete_chat_room(
     chat_room_id: int, 
     current_user = Depends(get_current_user),
@@ -127,58 +127,49 @@ async def delete_chat_room(
     
     return {"data": {"message": "채팅방이 성공적으로 삭제되었습니다."}}
 
-async def _ai_agent_stream(prompt: str, chat_room_id: int):
+async def _ai_agent_stream(prompt: str, chat_room_id: int, db: AsyncSession):
     """
-    [더미 데이터] LangGraph 에이전트 대신 상수 문자열을 스트리밍하고,
-    최종 답변만 DB에 저장합니다.
+    LangGraph 에이전트 비동기 스트리밍 및 DB 저장
     """
     
-    # --- 1. 더미 데이터 정의 ---
-    DUMMY_THOUGHTS = [
-        "생각 중...",
-        f"'{prompt}'에 대해 툴 검색 중...",
-        "정보 조합 중..."
-    ]
-    DUMMY_FINAL_RESPONSE = f"안녕하세요, '{prompt}'에 대한 더미 응답입니다."
-
     final_text = "" # 최종 답변을 저장할 변수
 
     try:
-        # --- 2. "사고 과정" SSE로 스트리밍 ---
-        for thought in DUMMY_THOUGHTS:
-            # 'debug' 키로 사고 과정 전송
-            yield f"data: {json.dumps({'debug': thought})}\n\n"
-            await asyncio.sleep(0.5) # 0.5초 대기
+        # 1️⃣ (수정) 'await'를 사용하여 비동기 함수를 '실행'하고 결과를 기다립니다.
+        print("🤖 [Stream] 에이전트 그래프 실행 시작...")
+        result = await run_agent_graph(prompt) 
+        print("🤖 [Stream] 에이전트 그래프 실행 완료.")
 
-        # --- 3. "최종 답변" SSE로 스트리밍 ---
-        final_text = DUMMY_FINAL_RESPONSE # 최종 답변 변수 할당
-        payload = {"text": final_text, "progress": 1.0}
+        # 2️⃣ 그래프 실행 결과에서 답변 추출
+        final_text = result.get("answer", "죄송합니다, 답변을 생성하지 못했습니다.")
+        references = result.get("references", [])
+        
+        # 3️⃣ "최종 답변" SSE로 스트리밍 
+        payload = {
+            "text": final_text, 
+            "progress": 1.0, 
+            "references": references 
+        }
         yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-        await asyncio.sleep(0.1) # 마지막 전송을 위한 짧은 대기
+        await asyncio.sleep(0.1)
 
     except Exception as e:
-        # (스트리밍 중 에러 발생 시 - 예: 클라이언트 연결 끊김)
-        print(f"Dummy streaming error: {e}")
-        yield f"data: {json.dumps({'error': str(e)})}\n\n"
+        print(f"❌ Streaming/Agent error: {e}")
+        error_payload = {"error": f"에이전트 실행 중 오류 발생: {str(e)}"}
+        yield f"data: {json.dumps(error_payload, ensure_ascii=False)}\n\n"
+        final_text = "" 
     
     finally:
-        # --- 4. "최종 답변"을 MySQL에 저장 (항상 실행) ---
-        
-        # 'final_text'가 DUMMY_FINAL_RESPONSE로 채워졌는지 확인
         if final_text:
-            async with AsyncSessionFactory() as session:
-                try:
-                    # 'final_text' (최종 응답)를 DB에 저장
-                    await crud_chat.create_ai_message(
-                        db=session, content=final_text, chat_room_id=chat_room_id
-                    )
-                    await session.commit() # AI 메시지 저장 트랜잭션 커밋
-                    print("Dummy AI message saved successfully to DB.")
-                except Exception as e:
-                    await session.rollback()
-                    print(f"Error saving Dummy AI message to DB: {e}")
+            try:
+                await crud_chat.create_ai_message(
+                    db=db, content=final_text, chat_room_id=chat_room_id
+                )
+                print("✅ [Stream] AI 메시지 세션에 추가 완료.")
+            except Exception as e:
+                print(f"❌ [Stream] DB 저장 실패: {e}")
+                yield f"data: {json.dumps({'error': f'DB 저장 실패: {e}'})}\n\n"
         else:
-            print("No final dummy text to save.")
+            print("⚠️ [Stream] 저장할 최종 답변 없음.")
 
-        # --- 5. 프론트에 스트리밍 종료 신호 전송 ---
         yield f"data: {json.dumps({'done': True})}\n\n"
