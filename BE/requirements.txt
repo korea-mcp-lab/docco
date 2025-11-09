@@ -83,8 +83,6 @@ PyNaCl==1.6.0
 pyperclip==1.11.0
 python-dotenv==1.2.1
 python-multipart==0.0.20
-pywin32==311; platform_system == "Windows"
-pywin32-ctypes==0.2.3; platform_system == "Windows"
 PyYAML==6.0.3
 redis==7.0.1
 referencing==0.36.2

@@ -189,3 +189,4 @@ pip-selfcheck.json
 BE/.env.dev
 BE/.env.local
 BE/SUPERAPP-User-S13P31A404-Key.pem
+*.json

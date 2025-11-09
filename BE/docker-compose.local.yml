@@ -9,7 +9,7 @@ services:
     volumes:
       - ./mysql/conf.d:/etc/mysql/conf.d
       - ./mysql/data:/var/lib/mysql
-    env_file: .env
+    env_file: .env.local
     environment:
       MYSQL_ROOT_PASSWORD: 1234        # 루트 비밀번호
       MYSQL_DATABASE: fastapi_db        # 초기 생성 DB
