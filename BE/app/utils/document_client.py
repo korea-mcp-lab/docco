@@ -5,14 +5,15 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from datetime import datetime
 from pathlib import Path
 
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_core.prompts import PromptTemplate
-
+from app.core.config import get_setting
 
 # =====================================
 # ⚙️ 환경 설정
 # =====================================
 
+settings = get_setting()
 _document_classify_llm = None
 _technical_writing_llm = None
 
@@ -21,7 +22,12 @@ def get_classify_llm():
     global _document_classify_llm
     if _document_classify_llm is None:
         print("🔵 [INIT] 'document_classify_llm' (gpt-4o-mini) 클라이언트 초기화...")
-        _document_classify_llm = init_chat_model("gpt-4o-mini", model_provider="openai")
+        _document_classify_llm = init_chat_model(
+            "gpt-4o-mini", 
+            model_provider="openai",
+            api_key=settings.OPENAI_API_KEY,   
+            base_url=settings.OPENAI_API_BASE
+        )
     return _document_classify_llm
 
 def get_technical_llm():
@@ -29,7 +35,13 @@ def get_technical_llm():
     global _technical_writing_llm
     if _technical_writing_llm is None:
         print("🔵 [INIT] 'technical_writing_llm' (gpt-5) 클라이언트 초기화...")
-        _technical_writing_llm = init_chat_model("gpt-5", model_provider="openai")
+        _technical_writing_llm = init_chat_model(
+            "gpt-5",
+            model_provider="openai",
+            api_key=settings.OPENAI_API_KEY,   
+            base_url=settings.OPENAI_API_BASE
+        )
+        
     return _technical_writing_llm
 
 # =====================================

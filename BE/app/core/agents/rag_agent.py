@@ -16,7 +16,7 @@ def get_llm_client():
         print("🔵 [INIT] RAG용 ChatOpenAI LLM 클라이언트 초기화...")
         # _llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.4)
         _llm = init_chat_model(
-            model=settings.OPENAI_MODEL, 
+            model="gpt-4o-mini", 
             model_provider="openai",
             api_key=settings.OPENAI_API_KEY,
             base_url=settings.OPENAI_API_BASE
