@@ -59,7 +59,6 @@ MarkupSafe==3.0.3
 mcp==1.20.0
 mdurl==0.1.2
 more-itertools==10.8.0
-ngrok==1.5.1
 notion-client==2.7.0
 openai==2.7.0
 openapi-pydantic==0.5.1
@@ -85,12 +84,9 @@ Pygments==2.19.2
 PyJWT==2.10.1
 PyMySQL==1.1.2
 PyNaCl==1.6.0
-pyperclip==1.11.0
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.1
 python-multipart==0.0.20
-pywin32==311
-pywin32-ctypes==0.2.3
 PyYAML==6.0.3
 redis==7.0.1
 referencing==0.36.2
@@ -119,3 +115,8 @@ uvicorn==0.38.0
 websockets==15.0.1
 xxhash==3.6.0
 zstandard==0.25.0
+
+ngrok==1.5.1; sys_platform == 'win32'
+pywin32==311; sys_platform == 'win32'
+pywin32-ctypes==0.2.3; sys_platform == 'win32'
+pyperclip==1.11.0; sys_platform == 'win32'
