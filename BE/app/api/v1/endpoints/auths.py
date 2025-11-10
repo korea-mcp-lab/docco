@@ -35,7 +35,7 @@ FRONTEND_URL_PROD = "https://k13a404.p.ssafy.io"
 
 # 이제 이것만 바꿔서 리다이렉트 URL 바꿀 수 있음
 # True면 PROD, False면 LOCAL
-PROD = True
+PROD = 0
 
 
 @router.get(
