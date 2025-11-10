@@ -1,11 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-
-interface Team {
-  id: string;
-  name: string;
-  project: string;
-}
+import { getMyTeams, type Team as ApiTeam } from '../../api/teams';
+import { getDocStatsByCategory, type CategoryStat } from '../../api/docs';
 
 interface SidebarProps {
   mode: 'documents' | 'chat';
@@ -17,6 +13,9 @@ interface SidebarProps {
 export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onChatSelect }: SidebarProps) {
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [showTeamDropdown, setShowTeamDropdown] = useState(false);
+  const [teams, setTeams] = useState<ApiTeam[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [categoryStats, setCategoryStats] = useState<CategoryStat[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
   const { teamId } = useParams();
@@ -30,28 +29,63 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
     }
   }, [location.search]);
 
-  // 샘플 팀 데이터 (실제로는 API에서 가져와야 함)
-  const teams: Team[] = [
-    { id: '1', name: 'Frontend Team', project: 'DocAgent 프로젝트' },
-    { id: '2', name: 'Backend Team', project: 'API 서버 개발' },
-    { id: '3', name: 'DevOps Team', project: '인프라 구축' },
-  ];
+  // 팀 목록 가져오기
+  useEffect(() => {
+    const fetchTeams = async () => {
+      try {
+        setLoading(true);
+        const data = await getMyTeams();
+        setTeams(data);
+      } catch (error) {
+        console.error('팀 목록을 불러오는데 실패했습니다:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTeams();
+  }, []);
+
+  // 카테고리별 문서 통계 가져오기
+  useEffect(() => {
+    const fetchCategoryStats = async () => {
+      if (!teamId) return;
+
+      try {
+        const stats = await getDocStatsByCategory(Number(teamId));
+        setCategoryStats(stats);
+      } catch (error) {
+        console.error('카테고리별 통계 조회 실패:', error);
+      }
+    };
+
+    fetchCategoryStats();
+  }, [teamId]);
 
   // 현재 선택된 팀
-  const currentTeam = teams.find(team => team.id === teamId) || teams[0];
+  const currentTeam = teams.find(team => String(team.id) === teamId) || teams[0];
 
-  const handleTeamChange = (newTeamId: string) => {
+  const handleTeamChange = (newTeamId: number) => {
     navigate(`/docco/${newTeamId}`);
     setShowTeamDropdown(false);
   };
+
+  // 카테고리별 문서 개수 가져오기
+  const getCategoryCount = (category: string): number => {
+    const stat = categoryStats.find(s => s.category === category);
+    return stat ? stat.count : 0;
+  };
+
+  // 전체 문서 개수
+  const totalDocs = categoryStats.reduce((sum, stat) => sum + stat.count, 0);
   
-  // 문서 분류 예시 데이터
+  // 문서 분류 데이터 (실제 개수 반영)
   const documentTypes = [
-    { id: 'all', name: '전체 문서', icon: 'ri-file-list-3-line', count: 156 },
-    { id: 'meeting', name: '회의록', icon: 'ri-team-line', count: 45 },
-    { id: 'retrospective', name: '회고록', icon: 'ri-feedback-line', count: 23 },
-    { id: 'technical', name: '기술문서', icon: 'ri-code-box-line', count: 88 },
-    { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: 0 }
+    { id: 'all', name: '전체 문서', icon: 'ri-file-list-3-line', count: totalDocs },
+    { id: 'meeting', name: '회의록', icon: 'ri-team-line', count: getCategoryCount('meeting') },
+    { id: 'retrospective', name: '회고록', icon: 'ri-feedback-line', count: getCategoryCount('retrospective') },
+    { id: 'technical', name: '기술문서', icon: 'ri-code-box-line', count: getCategoryCount('technical') },
+    { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: getCategoryCount('spec') }
   ];
 
   // 채팅 예시 데이터
@@ -71,10 +105,25 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
           <button
             onClick={() => setShowTeamDropdown(!showTeamDropdown)}
             className="w-full flex items-center justify-between px-3 py-2 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer border border-gray-200"
+            disabled={loading || teams.length === 0}
           >
             <div className="flex flex-col items-start">
-              <span className="text-sm font-semibold text-gray-900">{currentTeam.name}</span>
-              <span className="text-xs text-gray-500">{currentTeam.project}</span>
+              {loading ? (
+                <>
+                  <span className="text-sm font-semibold text-gray-900">로딩 중...</span>
+                  <span className="text-xs text-gray-500">팀 정보를 불러오는 중입니다</span>
+                </>
+              ) : currentTeam ? (
+                <>
+                  <span className="text-sm font-semibold text-gray-900">{currentTeam.projectName}</span>
+                  <span className="text-xs text-gray-500">{currentTeam.teamCode}</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-sm font-semibold text-gray-900">팀 없음</span>
+                  <span className="text-xs text-gray-500">팀을 생성해주세요</span>
+                </>
+              )}
             </div>
             <i className={`${showTeamDropdown ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} text-gray-500`}></i>
           </button>
@@ -95,24 +144,30 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
                 </div>
                 
                 {/* 팀 목록 */}
-                <div className="max-h-64 overflow-y-auto">
-                  {teams.map((team) => (
-                    <button
-                      key={team.id}
-                      onClick={() => handleTeamChange(team.id)}
-                      className={`w-full px-3 py-3 text-left hover:bg-gray-50 transition-colors cursor-pointer flex items-center justify-between ${
-                        team.id === teamId ? 'bg-primary/10' : ''
-                      }`}
-                    >
-                      <div className="flex flex-col">
-                        <span className="text-sm font-semibold text-gray-900">{team.name}</span>
-                        <span className="text-xs text-gray-500">{team.project}</span>
-                      </div>
-                      {team.id === teamId && (
-                        <i className="ri-check-line text-primary text-lg"></i>
-                      )}
-                    </button>
-                  ))}
+                <div className="max-h-[240px] overflow-y-auto">
+                  {teams.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-sm text-gray-500">
+                      팀이 없습니다
+                    </div>
+                  ) : (
+                    teams.map((team) => (
+                      <button
+                        key={team.id}
+                        onClick={() => handleTeamChange(team.id)}
+                        className={`w-full px-3 py-3 text-left hover:bg-gray-50 transition-colors cursor-pointer flex items-center justify-between ${
+                          String(team.id) === teamId ? 'bg-primary/10' : ''
+                        }`}
+                      >
+                        <div className="flex flex-col">
+                          <span className="text-sm font-semibold text-gray-900">{team.projectName}</span>
+                          <span className="text-xs text-gray-500">{team.teamCode}</span>
+                        </div>
+                        {String(team.id) === teamId && (
+                          <i className="ri-check-line text-primary text-lg"></i>
+                        )}
+                      </button>
+                    ))
+                  )}
                 </div>
 
                 {/* 팀 관리 푸터 */}

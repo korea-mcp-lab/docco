@@ -32,7 +32,7 @@ export default function ProfilePage() {
       <div className="max-w-6xl mx-auto p-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">마이페이지</h1>
-          <p className="text-gray-600 mt-1">계정 정보와 설정을 관리하세요</p>
+          <p className="text-gray-600 mt-1">프로필 정보를 확인하세요</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">

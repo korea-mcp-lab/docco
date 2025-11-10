@@ -1,96 +1,96 @@
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import Card from '../common/Card';
 import Button from '../common/Button';
-import { getTypeIcon, getTypeName, getStatusBadge } from '../../utils/documentUtils';
+import { getTypeIcon, getTypeName, getStatusBadge, getStatCards } from '../../utils/documentUtils';
+import { getDocStatsByCategory, getDocs, getRecentDocs } from '../../api/docs';
+import type { CategoryStat, Document } from '../../api/docs';
+import { formatTimeAgo } from '../../utils/dateFormat';
 
 export default function DashboardOverview() {
-  // 마지막 동기화 시간
-  const lastSyncTime = '2025. 11. 05. 오전 10:28';
+  const { teamId } = useParams();
+  const navigate = useNavigate();
+  const [categoryStats, setCategoryStats] = useState<CategoryStat[]>([]);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [recentDocuments, setRecentDocuments] = useState<Document[]>([]);
+  const [recentlyCreated, setRecentlyCreated] = useState<Document[]>([]);
+  const [recentlyModified, setRecentlyModified] = useState<Document[]>([]);
+  const [docsLoading, setDocsLoading] = useState(true);
 
-  // 최근 열람한 문서
-  const recentDocuments = [
-    {
-      id: '1',
-      title: '2024년 1분기 프로젝트 회고록',
-      type: 'retrospective',
-      lastModified: '2시간 전',
-      author: '김개발',
-      status: 'completed'
-    },
-    {
-      id: '2',
-      title: 'React 18 마이그레이션 가이드',
-      type: 'technical',
-      lastModified: '5시간 전',
-      author: '이프론트',
-      status: 'draft'
-    },
-    {
-      id: '3',
-      title: '주간 팀 미팅 - 2024.01.15',
-      type: 'meeting',
-      lastModified: '1일 전',
-      author: '박매니저',
-      status: 'completed'
-    },
-    {
-      id: '4',
-      title: 'API 설계 문서 v2.0',
-      type: 'technical',
-      lastModified: '2일 전',
-      author: '최백엔드',
-      status: 'review'
-    },
-  ];
 
-  // 최근 생성된 문서
-  const recentlyCreated = [
-    {
-      id: '5',
-      title: '신규 기능 개발 계획서',
-      type: 'technical',
-      created: '3시간 전',
-      author: '김개발'
-    },
-    {
-      id: '6',
-      title: '스프린트 리뷰 미팅',
-      type: 'meeting',
-      created: '1일 전',
-      author: '박매니저'
-    },
-    {
-      id: '7',
-      title: '성능 최적화 회고',
-      type: 'retrospective',
-      created: '2일 전',
-      author: '이프론트'
-    }
-  ];
+  // 카테고리별 문서 통계 조회
+  useEffect(() => {
+    const fetchCategoryStats = async () => {
+      if (!teamId) return;
 
-  // 최근 수정된 문서
-  const recentlyModified = [
-    {
-      id: '8',
-      title: '데이터베이스 스키마 설계',
-      type: 'technical',
-      modified: '1시간 전',
-      author: '최백엔드'
-    },
-    {
-      id: '9',
-      title: '월간 팀 회고록',
-      type: 'retrospective',
-      modified: '4시간 전',
-      author: '김개발'
-    },
-    {
-      id: '10',
-      title: '클라이언트 미팅 노트',
-      type: 'meeting',
-      modified: '6시간 전',
-      author: '박매니저'
-    }
-  ];
+      try {
+        setStatsLoading(true);
+        const stats = await getDocStatsByCategory(Number(teamId));
+        setCategoryStats(stats);
+      } catch (error) {
+        console.error('카테고리별 통계 조회 실패:', error);
+      } finally {
+        setStatsLoading(false);
+      }
+    };
+
+    fetchCategoryStats();
+  }, [teamId]);
+
+  // 문서 목록 조회
+  useEffect(() => {
+    const fetchDocuments = async () => {
+      if (!teamId) return;
+
+      try {
+        setDocsLoading(true);
+        
+        // 최근 열람한 문서 API 사용 (limit 4)
+        const recent = await getRecentDocs(4);
+        setRecentDocuments(recent);
+
+        // 전체 문서 조회 (최근 7일)
+        const allDocs = await getDocs({ 
+          team_id: Number(teamId),
+          day_before: 7
+        });
+
+        // 최근 생성된 문서 (생성일 기준 상위 4개)
+        const created = [...allDocs]
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+          .slice(0, 4);
+        setRecentlyCreated(created);
+
+        // 최근 수정된 문서 (수정일 기준 상위 3개)
+        const modified = [...allDocs]
+          .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+          .slice(0, 3);
+        setRecentlyModified(modified);
+
+      } catch (error) {
+        console.error('문서 목록 조회 실패:', error);
+      } finally {
+        setDocsLoading(false);
+      }
+    };
+
+    fetchDocuments();
+  }, [teamId]);
+
+  // 카테고리별 문서 개수 가져오기
+  const getCategoryCount = (category: string): number => {
+    const stat = categoryStats.find(s => s.category === category);
+    return stat ? stat.count : 0;
+  };
+
+  // 전체 문서 개수
+  const totalDocs = categoryStats.reduce((sum, stat) => sum + stat.count, 0);
+
+  // 통계 카드 설정
+  const statCards = getStatCards().map(card => ({
+    ...card,
+    count: card.category ? getCategoryCount(card.category) : totalDocs
+  }));
 
   return (
     <div className="p-6 space-y-6">
@@ -105,61 +105,30 @@ export default function DashboardOverview() {
             <i className="ri-refresh-line mr-2"></i>
             문서 동기화
           </Button>
-          <p className="text-xs text-gray-500 mt-2">
-            마지막 동기화: {lastSyncTime}
-          </p>
         </div>
       </div>
 
       {/* 상태 카드 */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <Card>
-          <div className="flex items-center">
-            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
-              <i className="ri-file-text-line text-xl text-blue-600"></i>
+        {statCards.map((card) => (
+          <Card key={card.label}>
+            <div className="flex items-center">
+              <div className={`w-12 h-12 ${card.bgColor} rounded-lg flex items-center justify-center`}>
+                <i className={`${card.icon} text-xl ${card.iconColor}`}></i>
+              </div>
+              <div className="ml-4">
+                <p className="text-sm font-medium text-gray-600">{card.label}</p>
+                <p className="text-2xl font-bold text-gray-900">
+                  {statsLoading ? (
+                    <i className="ri-loader-4-line animate-spin text-xl"></i>
+                  ) : (
+                    `${card.count} 개`
+                  )}
+                </p>
+              </div>
             </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">전체 문서</p>
-              <p className="text-2xl font-bold text-gray-900">156</p>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <div className="flex items-center">
-            <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
-              <i className="ri-team-line text-xl text-green-600"></i>
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">회의록</p>
-              <p className="text-2xl font-bold text-gray-900">45</p>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <div className="flex items-center">
-            <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
-              <i className="ri-feedback-line text-xl text-purple-600"></i>
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">회고록</p>
-              <p className="text-2xl font-bold text-gray-900">23</p>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <div className="flex items-center">
-            <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center">
-              <i className="ri-code-box-line text-xl text-orange-600"></i>
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">기술문서</p>
-              <p className="text-2xl font-bold text-gray-900">88</p>
-            </div>
-          </div>
-        </Card>
+          </Card>
+        ))}
       </div>
 
       {/* 콘텐츠 영역 */}
@@ -172,31 +141,45 @@ export default function DashboardOverview() {
               전체 보기
             </Button> */}
           </div>
-          <div className="space-y-3">
-            {recentDocuments.map((doc) => (
-              <div key={doc.id} className="flex items-center justify-between p-3 rounded-lg hover:bg-gray-50 cursor-pointer">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <i className={`${getTypeIcon(doc.type)} text-gray-600`}></i>
-                  </div>
-                  <div>
-                    <h3 className="font-medium text-gray-900">{doc.title}</h3>
-                    <div className="flex items-center space-x-2 text-sm text-gray-500">
-                      <span>{getTypeName(doc.type)}</span>
-                      <span>•</span>
-                      <span>{doc.author}</span>
-                      <span>•</span>
-                      <span>{doc.lastModified}</span>
+          {docsLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <i className="ri-loader-4-line animate-spin text-4xl text-primary"></i>
+            </div>
+          ) : recentDocuments.length === 0 ? (
+            <div className="text-center py-12 text-gray-500">
+              <i className="ri-file-list-line text-4xl mb-2"></i>
+              <p className="text-sm">문서가 없습니다</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {recentDocuments.map((doc) => (
+                <div 
+                  key={doc.id} 
+                  onClick={() => navigate(`/docco/${teamId}/${doc.category}/${doc.id}`)}
+                  className="flex items-center justify-between p-3 rounded-lg hover:bg-gray-50 cursor-pointer"
+                >
+                  <div className="flex items-center space-x-3">
+                    <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center">
+                      <i className={`${getTypeIcon(doc.category)} text-gray-600`}></i>
+                    </div>
+                    <div>
+                      <h3 className="font-medium text-gray-900">{doc.title}</h3>
+                      <div className="flex items-center space-x-2 text-sm text-gray-500">
+                        <span>{getTypeName(doc.category)}</span>
+                        <span>•</span>
+                        <span>{doc.source_type}</span>
+                        <span>•</span>
+                        <span>{formatTimeAgo(doc.updated_at)}</span>
+                      </div>
                     </div>
                   </div>
+                  <div className="flex items-center space-x-2">
+                    {getStatusBadge(doc.status)}
+                  </div>
                 </div>
-                <div className="flex items-center space-x-2">
-                  {getStatusBadge(doc.status)}
-                  {/* <i className="ri-arrow-right-s-line text-gray-400"></i> */}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
 
         {/* 최근 생성된 문서 */}
@@ -204,19 +187,33 @@ export default function DashboardOverview() {
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-gray-900">최근 생성된 문서</h2>
           </div>
-          <div className="space-y-3">
-            {recentlyCreated.map((doc) => (
-              <div key={doc.id} className="p-3 rounded-lg hover:bg-gray-50 cursor-pointer">
-                <div className="flex items-center space-x-2 mb-1">
-                  <i className={`${getTypeIcon(doc.type)} text-gray-600`}></i>
-                  <h3 className="font-medium text-gray-900 text-sm">{doc.title}</h3>
+          {docsLoading ? (
+            <div className="flex items-center justify-center py-8">
+              <i className="ri-loader-4-line animate-spin text-2xl text-primary"></i>
+            </div>
+          ) : recentlyCreated.length === 0 ? (
+            <div className="text-center py-8 text-gray-500">
+              <p className="text-sm">문서가 없습니다</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {recentlyCreated.map((doc) => (
+                <div 
+                  key={doc.id} 
+                  onClick={() => navigate(`/docco/${teamId}/${doc.category}/${doc.id}`)}
+                  className="p-3 rounded-lg hover:bg-gray-50 cursor-pointer"
+                >
+                  <div className="flex items-center space-x-2 mb-1">
+                    <i className={`${getTypeIcon(doc.category)} text-gray-600`}></i>
+                    <h3 className="font-medium text-gray-900 text-sm line-clamp-1">{doc.title}</h3>
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    {doc.source_type} • {formatTimeAgo(doc.created_at)}
+                  </div>
                 </div>
-                <div className="text-xs text-gray-500">
-                  {doc.author} • {doc.created}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
 
@@ -224,24 +221,36 @@ export default function DashboardOverview() {
       <Card>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-900">최근 수정된 문서</h2>
-          {/* <Button variant="ghost" size="sm">
-            전체 보기
-          </Button> */}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {recentlyModified.map((doc) => (
-            <div key={doc.id} className="p-4 rounded-lg border border-gray-200 hover:border-gray-300 cursor-pointer">
-              <div className="flex items-center space-x-2 mb-2">
-                <i className={`${getTypeIcon(doc.type)} text-gray-600`}></i>
-                <span className="text-xs text-gray-500">{getTypeName(doc.type)}</span>
+        {docsLoading ? (
+          <div className="flex items-center justify-center py-12">
+            <i className="ri-loader-4-line animate-spin text-4xl text-primary"></i>
+          </div>
+        ) : recentlyModified.length === 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            <i className="ri-file-list-line text-4xl mb-2"></i>
+            <p className="text-sm">문서가 없습니다</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {recentlyModified.map((doc) => (
+              <div 
+                key={doc.id} 
+                onClick={() => navigate(`/docco/${teamId}/${doc.category}/${doc.id}`)}
+                className="p-4 rounded-lg border border-gray-200 hover:border-gray-300 cursor-pointer"
+              >
+                <div className="flex items-center space-x-2 mb-2">
+                  <i className={`${getTypeIcon(doc.category)} text-gray-600`}></i>
+                  <span className="text-xs text-gray-500">{getTypeName(doc.category)}</span>
+                </div>
+                <h3 className="font-medium text-gray-900 mb-2 line-clamp-2">{doc.title}</h3>
+                <div className="text-sm text-gray-500">
+                  {doc.source_type} • {formatTimeAgo(doc.updated_at)}
+                </div>
               </div>
-              <h3 className="font-medium text-gray-900 mb-2">{doc.title}</h3>
-              <div className="text-sm text-gray-500">
-                {doc.author} • {doc.modified}
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );

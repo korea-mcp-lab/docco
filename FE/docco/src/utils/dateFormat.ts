@@ -50,3 +50,15 @@ export const formatDateTime = (dateString: string): string => {
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${year}-${month}-${day} ${hours}:${minutes}`;
 };
+
+/**
+ * 날짜를 한국 로케일 형식으로 포맷팅 (예: "2025.11.09")
+ */
+export const formatDateKorean = (dateString: string): string => {
+  const date = new Date(dateString);
+  return date.toLocaleDateString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  });
+};

@@ -1,114 +1,43 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import DocumentFullscreenModal from '../components/document/DocumentFullscreenModal';
+import DocumentEditModal from '../components/document/DocumentEditModal';
 import MarkdownRenderer from '../components/document/MarkdownRenderer';
-import { getTypeIcon, getTypeName } from '../utils/documentUtils';
+import { getTypeName, getStatusBadge } from '../utils/documentUtils';
+import { getDocumentDetail, updateDocument } from '../api/docs';
+import type { Document } from '../api/docs';
+import { formatDateKorean } from '../utils/dateFormat';
 
 export default function DocumentDetailPage() {
   const navigate = useNavigate();
   const { teamId, documentType, documentId } = useParams();
   const [activeTab, setActiveTab] = useState('content');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [document, setDocument] = useState<Document | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // 문서 상세 데이터 (예시)
-  const document = {
-    id: documentId,
-    type: 'technical',
-    title: 'React 18 새로운 기능 및 마이그레이션 가이드',
-    description: 'React 18의 주요 새 기능과 마이그레이션 방법에 대한 종합적인 가이드입니다. Concurrent Features, Automatic Batching, Suspense 개선사항 등을 다룹니다.',
-    author: '김개발',
-    createdAt: '2024-01-15',
-    updatedAt: '2024-01-20',
-    tags: ['React', 'Frontend', 'Migration', 'Performance'],
-    sourceDocuments: [
-      { 
-        id: 1,
-        title: 'React 18 공식 문서', 
-        url: 'https://react.dev/blog/2022/03/29/react-v18',
-        type: 'external'
-      },
-      { 
-        id: 2,
-        title: 'React 18 업그레이드 가이드', 
-        url: 'https://react.dev/blog/2022/03/08/react-18-upgrade-guide',
-        type: 'external'
-      },
-    ],
-    content: `# React 18 주요 변경사항
+  // 문서 상세 데이터 조회
+  useEffect(() => {
+    const fetchDocument = async () => {
+      if (!documentId) return;
 
-## 개요
+      try {
+        setLoading(true);
+        const doc = await getDocumentDetail(Number(documentId));
+        setDocument(doc);
+      } catch (error) {
+        console.error('문서 상세 조회 실패:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
 
-React 18은 많은 새로운 기능과 개선사항을 포함하고 있습니다. 이 문서에서는 주요 변경사항과 마이그레이션 방법에 대해 설명합니다.
-
-## 주요 새 기능
-
-### 1. Concurrent Features
-
-React 18은 concurrent rendering을 지원합니다. 이를 통해 더 나은 사용자 경험을 제공할 수 있습니다.
-
-- **startTransition**: 긴급하지 않은 업데이트를 표시
-- **useDeferredValue**: 값의 업데이트를 지연
-
-### 2. Automatic Batching
-
-React 18에서는 모든 업데이트가 자동으로 배치됩니다.
-
-\`\`\`javascript
-// React 17에서는 Promise, setTimeout 등에서 배치가 되지 않았지만
-// React 18에서는 자동으로 배치됩니다
-setTimeout(() => {
-  setCount(c => c + 1);
-  setFlag(f => !f);
-  // React 18에서는 한 번만 렌더링됩니다
-}, 1000);
-\`\`\`
-
-### 3. Suspense 개선
-
-Suspense가 서버 사이드에서도 작동하며, 더 많은 시나리오를 지원합니다.
-
-## 마이그레이션 가이드
-
-### 단계 1: 종속성 업데이트
-
-\`\`\`bash
-npm install react@18 react-dom@18
-\`\`\`
-
-### 단계 2: Root API 업데이트
-
-\`\`\`javascript
-// 이전 방식
-import ReactDOM from 'react-dom';
-ReactDOM.render(<App />, document.getElementById('root'));
-
-// 새로운 방식
-import { createRoot } from 'react-dom/client';
-const root = createRoot(document.getElementById('root'));
-root.render(<App />);
-\`\`\`
-
-### 단계 3: TypeScript 타입 업데이트
-
-React 18에서는 일부 타입이 변경되었습니다. 특히 children prop 관련 타입을 확인해야 합니다.
-
-## 성능 최적화
-
-React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 기대할 수 있습니다:
-
-- 더 빠른 초기 렌더링
-- 부드러운 사용자 인터랙션
-- 효율적인 리소스 관리
-
-## 참고 자료
-
-- [React 18 공식 문서](https://react.dev/blog/2022/03/29/react-v18)
-- [Migration Guide](https://react.dev/blog/2022/03/08/react-18-upgrade-guide)
-`
-  };
+    fetchDocument();
+  }, [documentId]);
 
   const tabs = [
     { id: 'content', name: '내용', icon: 'ri-file-text-line' },
@@ -124,7 +53,20 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
 //   };
 
   const handleEdit = () => {
-    alert('편집 기능');
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveDocument = async (data: { title: string; category: string; content: string }) => {
+    if (!documentId) return;
+
+    try {
+      const updatedDoc = await updateDocument(Number(documentId), data);
+      setDocument(updatedDoc);
+      alert('문서가 성공적으로 수정되었습니다.');
+    } catch (error) {
+      console.error('문서 수정 실패:', error);
+      throw error;
+    }
   };
 
 //   const handleDownload = () => {
@@ -134,6 +76,36 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
 //   const handlePrint = () => {
 //     window.print();
 //   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header teamId={teamId} />
+        <div className="max-w-6xl mx-auto p-6 flex items-center justify-center min-h-[60vh]">
+          <i className="ri-loader-4-line animate-spin text-6xl text-primary"></i>
+        </div>
+      </div>
+    );
+  }
+
+  if (!document) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header teamId={teamId} />
+        <div className="max-w-6xl mx-auto p-6">
+          <Card className="text-center py-12">
+            <i className="ri-file-damage-line text-6xl text-gray-300 mb-4"></i>
+            <h3 className="text-xl font-medium text-gray-900 mb-2">문서를 찾을 수 없습니다</h3>
+            <p className="text-gray-600 mb-6">문서가 삭제되었거나 접근 권한이 없습니다.</p>
+            <Button onClick={() => navigate(`/docco/${teamId}?type=${documentType}`)}>
+              <i className="ri-arrow-left-line mr-2"></i>
+              목록으로 돌아가기
+            </Button>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -172,35 +144,27 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
           {/* 문서 타이틀 영역 */}
           <Card>
             <div className="flex items-start space-x-4">
-              <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                <i className={`${getTypeIcon(document.type)} text-orange-600 text-2xl`}></i>
-              </div>
               <div className="flex-1">
-                <div className="flex items-center space-x-2 mb-2">
-                  <span className="px-2 py-1 text-xs font-medium bg-orange-100 text-orange-700 rounded">
-                    {getTypeName(document.type)}
-                  </span>
-                  {document.tags.map((tag, index) => (
-                    <span key={index} className="px-2 py-1 text-xs font-medium bg-gray-100 text-gray-700 rounded">
-                      #{tag}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2 mb-2">
+                    <span className="px-2 py-1 text-xs font-medium bg-orange-100 text-orange-700 rounded">
+                      {getTypeName(document.category)}
                     </span>
-                  ))}
+                  </div>
+                  <div>
+                    {getStatusBadge(document.status)}
+                  </div>
                 </div>
-                <h1 className="text-2xl font-bold text-gray-900 mb-2">{document.title}</h1>
-                <p className="text-gray-600 mb-4">{document.description}</p>
+                <h1 className="text-2xl font-bold text-gray-900 mb-6">{document.title}</h1>
                 
                 <div className="flex items-center space-x-6 text-sm text-gray-500">
                   <div className="flex items-center">
-                    <i className="ri-user-line mr-1"></i>
-                    <span>{document.author}</span>
-                  </div>
-                  <div className="flex items-center">
                     <i className="ri-calendar-line mr-1"></i>
-                    <span>작성일: {document.createdAt}</span>
+                    <span>작성일: {formatDateKorean(document.created_at)}</span>
                   </div>
                   <div className="flex items-center">
                     <i className="ri-time-line mr-1"></i>
-                    <span>수정일: {document.updatedAt}</span>
+                    <span>수정일: {formatDateKorean(document.updated_at)}</span>
                   </div>
                 </div>
               </div>
@@ -209,31 +173,32 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
         </div>
 
         {/* 원본 문서 영역 */}
-        {document.sourceDocuments && document.sourceDocuments.length > 0 && (
+        {document.source_url && (
           <Card className="mb-6">
-            <h3 className="text-md font-semibold text-gray-900 mb-4">원본 문서</h3>
-            <p className="text-xs text-gray-600 mb-4">이 문서는 다음 원본 문서를 바탕으로 작성되었습니다.</p>
+            <div className="flex items-center space-x-2 mb-4">
+              <h3 className="text-md font-semibold text-gray-900">원본 문서</h3>
+              <span className="px-2 py-1 text-xs font-medium bg-gray-100 text-gray-700 rounded">
+                {document.source_type}
+              </span>
+            </div>
             <div className="space-y-2">
-              {document.sourceDocuments.map((source) => (
-                <a
-                  key={source.id}
-                  href={source.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer group"
-                >
-                  <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 bg-blue-100 rounded flex items-center justify-center">
-                      <i className="ri-link text-blue-600"></i>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-gray-900 group-hover:text-primary">{source.title}</p>
-                      <p className="text-xs text-gray-500 truncate max-w-md">{source.url}</p>
-                    </div>
+              <a
+                href={document.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 bg-blue-100 rounded flex items-center justify-center">
+                    <i className="ri-link text-blue-600"></i>
                   </div>
-                  <i className="ri-external-link-line text-gray-400 group-hover:text-primary"></i>
-                </a>
-              ))}
+                  <div>
+                    <p className="text-sm font-medium text-gray-900 group-hover:text-primary">원본 보기</p>
+                    <p className="text-xs text-gray-500 truncate max-w-md">{document.source_url}</p>
+                  </div>
+                </div>
+                <i className="ri-external-link-line text-gray-400 group-hover:text-primary"></i>
+              </a>
             </div>
           </Card>
         )}
@@ -317,10 +282,16 @@ React 18의 새로운 기능을 활용하면 다음과 같은 성능 향상을 �
         onClose={() => setIsFullscreen(false)}
         document={{
           title: document.title,
-          author: document.author,
-          updatedAt: document.updatedAt,
           content: document.content
         }}
+      />
+
+      {/* 편집 모달 */}
+      <DocumentEditModal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        document={document}
+        onSave={handleSaveDocument}
       />
     </div>
   );

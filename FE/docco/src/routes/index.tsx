@@ -5,6 +5,7 @@ import ProfilePage from "../pages/ProfilePage";
 import TeamSettingsPage from "../pages/TeamSettingsPage";
 import DocumentDetailPage from "../pages/DocumentDetailPage";
 import AuthCallbackPage from "../pages/AuthCallbackPage";
+import TeamJoinPage from "../pages/TeamJoinPage";
 
 export const routes = [
     {
@@ -18,7 +19,11 @@ export const routes = [
     {
         path: "/teams",
         element: <TeamsPage />,
-    },          
+    },
+    {
+        path: "/teams/join/:inviteCode",
+        element: <TeamJoinPage />,
+    },
     {
         path: "/docco/:teamId",
         element: <DoccoPage />,

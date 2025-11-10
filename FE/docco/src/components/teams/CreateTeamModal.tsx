@@ -72,7 +72,7 @@ export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTea
             {/* 팀 코드 (팀 이름) */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                팀 코드 <span className="text-red-500">*</span>
+                팀 이름 <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
@@ -83,7 +83,6 @@ export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTea
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                 required
               />
-              <p className="mt-1 text-sm text-gray-500">팀을 식별할 고유한 코드를 입력하세요</p>
             </div>
 
             {/* 프로젝트 이름 */}
@@ -96,7 +95,7 @@ export default function CreateTeamModal({ isOpen, onClose, onSubmit }: CreateTea
                 name="projectName"
                 value={formData.projectName}
                 onChange={handleChange}
-                placeholder="예: DocAgent 프로젝트"
+                placeholder="예: DocCo 프로젝트"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                 required
               />
