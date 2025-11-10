@@ -30,7 +30,12 @@ SSAFY_AUTH_URL = settings.SSAFY_AUTH_URL
 SSAFY_USER_API_BASE = settings.SSAFY_USER_API_BASE
 SSAFY_API_KEY = settings.SSAFY_API_KEY
 
-FRONTEND_URL = "http://localhost:5173"
+FRONTEND_URL_LOCAL = "http://localhost:5173"
+FRONTEND_URL_PROD = "https://k13a404.p.ssafy.io"
+
+# 이제 이것만 바꿔서 리다이렉트 URL 바꿀 수 있음
+# True면 PROD, False면 LOCAL
+PROD = True
 
 
 @router.get(
@@ -215,6 +220,11 @@ async def callback(
             access_token
         )
         print(f"✅ JWT 토큰 발행 및 Redis 저장 완료: {db_user.userId}")
+        
+        if PROD:
+            FRONTEND_URL = FRONTEND_URL_PROD
+        else:
+            FRONTEND_URL = FRONTEND_URL_LOCAL
         
         frontend_redirect_url = f"{FRONTEND_URL}/auth/callback?token={access_token}"
         return RedirectResponse(url=frontend_redirect_url, status_code=302)
