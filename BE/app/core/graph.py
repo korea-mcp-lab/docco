@@ -81,10 +81,6 @@ def count_five(user_question: str) -> CountFiveResponse:
     # CountFiveResponse 형태로 리턴
     return {"hasFive": has_five, "count": count}
 
-class CodeAssistantResponse(BaseModel):
-    isEditingOver : bool
-    questionForUser : str
-    editiedCode : str
 
 # Agent 생성 (함수 정의 후에 생성)
 agent = create_react_agent(
