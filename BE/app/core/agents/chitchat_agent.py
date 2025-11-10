@@ -1,12 +1,30 @@
+import asyncio
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from langchain.chat_models.base import init_chat_model
-from dotenv import load_dotenv
-import os
+from langchain_openai import ChatOpenAI
+from app.core.config import get_setting
 
-load_dotenv()
+# ======================================
+# ⚙️ 설정 및 LLM 지연 초기화
+# ======================================
+settings = get_setting()
 
-MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
-chitchat_agent_llm = init_chat_model(MODEL, model_provider="openai")
+_chitchat_llm = None
+
+def get_llm_client():
+    """Chitchat용 LLM 클라이언트를 가져옵니다 (없으면 생성)."""
+    global _chitchat_llm
+    if _chitchat_llm is None:
+        
+        print("🔵 [INIT] Chitchat용 LLM 클라이언트 초기화...")
+        # _chitchat_llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
+        _chitchat_llm = init_chat_model(
+            model=settings.OPENAI_MODEL, 
+            model_provider="openai",
+            api_key=settings.OPENAI_API_KEY,
+            base_url=settings.OPENAI_API_BASE
+        )
+    return _chitchat_llm
 
 CHITCHAT_SYSTEM = """당신은 친절하고 간결하게 대화하는 조수입니다.
 
@@ -22,24 +40,25 @@ CHITCHAT_SYSTEM = """당신은 친절하고 간결하게 대화하는 조수입�
 - 질문: 명확하고 유용한 답변을 제공합니다.
 """
 
-def chitchat_agent_node(state):
+# ======================================
+# 🚀 Chitchat 에이전트 노드 (비동기)
+# ======================================
+async def chitchat_agent_node(state): 
     """
-    일상 대화를 처리하는 에이전트 노드
-    
-    Args:
-        state: LangGraph state
-    
-    Returns:
-        업데이트된 state (answer 포함)
+    일상 대화를 처리하는 에이전트 노드 (비동기 수정됨)
     """
     user_msg = state["messages"][-1].content
     print(f"💬 [Chitchat] 사용자 메시지: {user_msg}")
     
     try:
-        result = chitchat_agent_llm.invoke([
-            SystemMessage(content=CHITCHAT_SYSTEM),
-            HumanMessage(content=user_msg),
-        ])
+        llm_client = get_llm_client()
+        
+        result = await llm_client.ainvoke(
+            [
+                SystemMessage(content=CHITCHAT_SYSTEM),
+                HumanMessage(content=user_msg),
+            ]
+        )
         response_msg = result.content
         
         print(f"✅ [Chitchat] 응답 생성 완료")

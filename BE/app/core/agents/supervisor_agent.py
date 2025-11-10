@@ -1,24 +1,28 @@
+import asyncio
 from pydantic import BaseModel, Field
 from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_openai import ChatOpenAI
 from langchain.chat_models.base import init_chat_model
 from app.utils.embeddings_pinecone import search_similar
 from app.core.config import get_setting
 
 # 올바른 모델명으로 수정
 settings = get_setting()
-MODEL = settings.OPENAI_MODEL
 
 _llm = None
 
 def get_llm_client():
-    """LLM 클라이언트를 가져옵니다 (없으면 생성)."""
     global _llm
     if _llm is None:
         print("🔵 [INIT] Supervisor용 ChatOpenAI LLM 클라이언트 초기화...")
-        _llm = init_chat_model(MODEL, model_provider="openai")
+        # _llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.4)
+        _llm = init_chat_model(
+            model=settings.OPENAI_MODEL, 
+            model_provider="openai",
+            api_key=settings.OPENAI_API_KEY,
+            base_url=settings.OPENAI_API_BASE
+        )
     return _llm
-
-# llm = init_chat_model(MODEL, model_provider="openai")
 
 # ======================================
 # 🧩 Pydantic Output Schema 정의
@@ -56,7 +60,7 @@ SUPERVISOR_PROMPT = """
 # ======================================
 # 🧭 Supervisor Node (유사도 기반 분류 추가)
 # ======================================
-def supervisor_node(state):
+async def supervisor_node(state):
     """
     LangGraph용 Supervisor 노드 (Pydantic 기반 + 유사도 체크)
     """
@@ -76,7 +80,7 @@ def supervisor_node(state):
     
     # 2️⃣ 유사도 기반 RAG 판단
     try:
-        search_results = search_similar(user_msg, top_k=3)
+        search_results = await search_similar(user_msg, top_k=3)
         if search_results and len(search_results.get("matches", [])) > 0:
             max_score = max([m["score"] for m in search_results["matches"]])
             
@@ -98,10 +102,12 @@ def supervisor_node(state):
     try:
         llm_client = get_llm_client()
         structured_llm = llm_client.with_structured_output(SupervisorDecision)
-        decision = structured_llm.invoke([
-            SystemMessage(content=SUPERVISOR_PROMPT),
-            HumanMessage(content=user_msg)
-        ])
+        decision = await structured_llm.ainvoke(
+            [
+                SystemMessage(content=SUPERVISOR_PROMPT),
+                HumanMessage(content=user_msg)
+            ]
+        )
         
         return {
             "next_agent": decision.next_agent,

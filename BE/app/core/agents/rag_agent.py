@@ -2,18 +2,26 @@ from typing import Dict, Any, List
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import AIMessage
 from app.utils.embeddings_pinecone import search_similar
+from langchain.chat_models.base import init_chat_model
+from app.core.config import get_setting
 import asyncio
 
 # LLM 초기화
+settings = get_setting()
 _llm = None
 
 def get_llm_client():
-    """RAG 노드용 LLM 클라이언트를 가져옵니다 (없으면 생성)."""
     global _llm
     if _llm is None:
         print("🔵 [INIT] RAG용 ChatOpenAI LLM 클라이언트 초기화...")
-        # (수정) 파일 상단이 아닌, 함수가 처음 호출될 때 초기화
-        _llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.4)
+        # _llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.4)
+        _llm = init_chat_model(
+            model=settings.OPENAI_MODEL, 
+            model_provider="openai",
+            api_key=settings.OPENAI_API_KEY,
+            base_url=settings.OPENAI_API_BASE
+        )
+
     return _llm
 
 async def rag_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -95,7 +103,7 @@ async def rag_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
         
         llm_client = get_llm_client()
         
-        result = llm_client.invoke(prompt)
+        result = await llm_client.ainvoke(prompt)
         answer = result.content
         
         # 참조 문서 목록 추가

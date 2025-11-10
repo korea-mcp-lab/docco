@@ -67,7 +67,11 @@ def get_embeddings_client() -> OpenAIEmbeddings:
     global _embeddings_client
     if _embeddings_client is None:
         print("🔵 [INIT] OpenAI Embeddings 클라이언트 초기화...")
-        _embeddings_client = OpenAIEmbeddings(model="text-embedding-3-large")
+        _embeddings_client = OpenAIEmbeddings(
+            model="text-embedding-3-large",
+            api_key=settings.OPENAI_API_KEY,   
+            base_url=settings.OPENAI_API_BASE 
+        )
     return _embeddings_client
 
 def get_pinecone_index() -> Any: # 수정된 타입 힌트

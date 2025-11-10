@@ -59,7 +59,7 @@ async def lifespan(app: FastAPI):
 
     if tunnel and tunnel.is_active:
         print("[SHUTDOWN] SSH 터널 닫는 중...")
-        tunnel.stop() # tunnel.stop()은 동기 함수라 그냥 둬도 괜찮음
+        tunnel.stop() 
         print("[SHUTDOWN] SSH 터널 닫기 완료.")
 
 app = FastAPI(
