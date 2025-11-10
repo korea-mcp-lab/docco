@@ -6,12 +6,13 @@ from sqlalchemy import func
 from fastapi import HTTPException, status 
 from datetime import datetime, timedelta, timezone
 
-from app.crud.crud_auth_team import verify_team_membership
+# from app.crud.crud_auth_team import verify_team_membership
 from app.models.enums import DocumentStatus, DocumentCategory 
 from app.models.documents import Document
 from app.models.users import User  
 from app.schemas.documents import DocumentUpdate
 from app.models.user_document_view import UserDocumentView
+from app.crud.crud_team import is_user_in_team
 
 async def _record_document_view(
     db: AsyncSession, 
@@ -50,7 +51,9 @@ async def get_document_with_auth(
     if not doc.team_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="문서에 팀이 지정되지 않아 접근할 수 없습니다.")
 
-    await verify_team_membership(db=db, team_id=doc.team_id, user_id=user.id)
+    if not is_user_in_team(db=db, team_id=doc.team_id, user_id=user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="해당 팀의 멤버가 아니어서 문서에 접근할 수 없습니다.")
+    
     await db.refresh(doc)
     
     await _record_document_view(db, document_id, user.id)
@@ -93,7 +96,8 @@ async def list_documents(
 
     stmt = select(Document).where(Document.team_id == team_id)
     
-    await verify_team_membership(db=db, team_id=team_id, user_id=user.id)
+    if not is_user_in_team(db=db, team_id=team_id, user_id=user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="해당 팀의 멤버가 아니어서 문서에 접근할 수 없습니다.")
     
     if category:
         stmt = stmt.where(Document.category == category)
@@ -117,7 +121,8 @@ async def stat_category_counts(
     """
     팀의 문서 카테고리별 개수를 통계냅니다.
     """
-    await verify_team_membership(db=db, team_id=team_id, user_id=user.id)
+    if not is_user_in_team(db=db, team_id=team_id, user_id=user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="해당 팀의 멤버가 아니어서 문서에 접근할 수 없습니다.")
 
     stmt = select(Document.category, func.count(Document.id))\
         .where(Document.team_id == team_id)\
@@ -129,8 +134,13 @@ async def stat_category_counts(
 async def list_recently_viewed_documents(
     db: AsyncSession, 
     user: User, 
+    team_id: int,
     limit: int = 10
 ) -> List[Document]:
+    
+    if not is_user_in_team(db=db, team_id=team_id, user_id=user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="해당 팀의 멤버가 아니어서 문서에 접근할 수 없습니다.")
+
     """
     사용자가 최근 열람한 문서 목록을 조회합니다.
     """
@@ -138,7 +148,8 @@ async def list_recently_viewed_documents(
         UserDocumentView,
         UserDocumentView.document_id == Document.id
     ).where(
-        UserDocumentView.user_id == user.id
+        UserDocumentView.user_id == user.id,
+        Document.team_id == team_id
     ).order_by(
         UserDocumentView.viewed_at.desc()
     ).limit(limit)
