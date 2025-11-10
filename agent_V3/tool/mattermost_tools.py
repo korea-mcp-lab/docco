@@ -5,7 +5,7 @@ import os
 from typing import Optional, List, Dict, Any
 from mattermostdriver import Driver
 from dotenv import load_dotenv
-from langchain.tools import tool
+from langchain_core.tools import tool
 
 load_dotenv()
 
@@ -29,7 +29,7 @@ def get_mattermost_client() -> Driver:
 
 
 @tool
-async def read_mattermost_channel(channel_id: str, limit: int = 50) -> str:
+def mattermost_read_channel(channel_id: str, limit: int = 50) -> str:
     """
     Mattermost 채널의 최근 메시지를 읽습니다.
     
@@ -74,7 +74,7 @@ async def read_mattermost_channel(channel_id: str, limit: int = 50) -> str:
 
 
 @tool
-async def send_mattermost_message(channel_id: str, message: str) -> str:
+def mattermost_send_message(channel_id: str, message: str) -> str:
     """
     Mattermost 채널에 메시지를 전송합니다.
     
@@ -101,3 +101,35 @@ async def send_mattermost_message(channel_id: str, message: str) -> str:
         
     except Exception as e:
         return f"❌ Mattermost 메시지 전송 실패: {str(e)}"
+
+
+@tool
+def mattermost_list_channels(team_id: Optional[str] = None) -> str:
+    """
+    Mattermost 팀의 채널 목록을 조회합니다.
+    
+    Args:
+        team_id: 팀 ID (선택사항, 없으면 사용자가 속한 모든 채널)
+    
+    Returns:
+        채널 목록
+    """
+    try:
+        driver = get_mattermost_client()
+        
+        # 현재 사용자 정보
+        user = driver.users.get_user('me')
+        
+        if team_id:
+            channels = driver.channels.get_channels_for_user(user['id'], team_id)
+        else:
+            channels = driver.channels.get_channels_for_user(user['id'])
+        
+        result = f"📁 Mattermost 채널 목록 ({len(channels)}개):\n\n"
+        for ch in channels[:20]:
+            result += f"• {ch['display_name']} (ID: {ch['id']}, Type: {ch['type']})\n"
+        
+        return result
+        
+    except Exception as e:
+        return f"❌ Mattermost 채널 목록 조회 실패: {str(e)}"

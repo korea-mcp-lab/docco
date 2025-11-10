@@ -2,7 +2,7 @@
 Main Entry Point - Supervisor Agent 기반 통합 시스템
 """
 import asyncio
-from supervisor_agent import create_integrated_agent_with_supervisor
+from agent_V3.agent.supervisor_agent import create_integrated_agent_with_supervisor
 from langchain_core.messages import HumanMessage
 
 

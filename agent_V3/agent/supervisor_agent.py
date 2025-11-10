@@ -1,14 +1,16 @@
 """
 Supervisor Agent - 최상위 라우팅 및 조율 에이전트
 사용자 요청을 분석하고 적절한 전문 에이전트로 라우팅
+복잡한 멀티스텝 작업을 계획하고 실행
 """
 import os
-from typing import Literal, TypedDict, Annotated
+from typing import Literal, TypedDict, Annotated, List, Dict
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langchain.chat_models.base import init_chat_model
 from dotenv import load_dotenv
+import json
 
 load_dotenv()
 
@@ -18,335 +20,309 @@ load_dotenv()
 class SupervisorState(TypedDict):
     """Supervisor Agent의 상태"""
     messages: Annotated[list, add_messages]
-    next_agent: str  # "rag", "mcp_create", "sync", "final"
-    routing_context: dict  # 라우팅 정보
-    sync_triggered: bool  # 동기화 트리거 여부
+    original_request: str  # 원본 요청
+    execution_plan: List[Dict]  # 실행 계획
+    current_step: int  # 현재 실행 단계
+    step_results: List[Dict]  # 각 단계 결과
+    next_agent: str  # 다음 에이전트
+    final_response: str  # 최종 응답
 
 
 # ============================================================
 # Supervisor Agent 로직
 # ============================================================
-SUPERVISOR_PROMPT = """당신은 사용자 요청을 분석하고 적절한 전문 에이전트로 라우팅하는 Supervisor Agent입니다.
+SUPERVISOR_PLANNING_PROMPT = """당신은 사용자 요청을 분석하고 실행 계획을 수립하는 Planning Agent입니다.
 
-**사용 가능한 에이전트:**
-1. **rag_agent**: 기존 문서 검색 및 질의응답
-   - "지난주 회의 내용 찾아줘"
-   - "프로젝트 문서에서 XXX 검색"
-   - "이전에 논의한 내용 알려줘"
+**사용 가능한 도구:**
+- **slack_get_messages**: Slack 채널의 메시지 조회
+- **discord_send_message**: Discord에 메시지 전송
+- **notion_search**: Notion 문서 검색
+- **notion_create_page**: Notion 페이지 생성
+- **github_create_issue**: GitHub 이슈 생성
+- **jira_create_issue**: Jira 이슈 생성
+- **summarize**: 텍스트 요약
+- **analyze**: 내용 분석
 
-2. **mcp_create_agent**: 새 문서 생성, 코드 분석, 메시지 전송
-   - "회의록 작성해줘"
-   - "GitHub 저장소 분석해줘"
-   - "Discord에 메시지 보내줘"
-   - "기술 회고 작성해줘"
+**작업 분해 규칙:**
+1. 복잡한 요청을 단순한 단계로 분해
+2. 각 단계는 하나의 명확한 작업만 수행
+3. 이전 단계의 결과를 다음 단계에서 활용
+4. 순차적으로 실행 가능하도록 정렬
 
-3. **sync_agent**: Notion 동기화
-   - "Notion 동기화해줘"
-   - "최신 페이지 가져와줘"
-   - "동기화 상태 확인해줘"
-   - "전체 동기화 실행해줘"
+**예시:**
+요청: "슬랙 backend 채널의 내용을 요약해서 디스코드 채널에 요약 내용을 전송해주세요"
 
-**라우팅 규칙:**
-- 기존 문서 검색/조회 → rag_agent
-- 새 문서 생성/수정, 외부 도구 사용 → mcp_create_agent
-- 동기화 요청 → sync_agent
-- 간단한 질문/대화 → final (직접 응답)
+실행 계획:
+[
+  {
+    "step": 1,
+    "action": "slack_get_messages",
+    "params": {"channel": "backend"},
+    "description": "Slack backend 채널의 메시지 조회"
+  },
+  {
+    "step": 2,
+    "action": "summarize",
+    "params": {"input_from_step": 1},
+    "description": "조회된 메시지 내용 요약"
+  },
+  {
+    "step": 3,
+    "action": "discord_send_message",
+    "params": {"message_from_step": 2},
+    "description": "요약 내용을 Discord에 전송"
+  }
+]
 
-**응답 형식:**
-다음 중 하나를 반환하세요: "rag_agent", "mcp_create_agent", "sync_agent", "final"
-"""
+사용자 요청을 분석하고 JSON 형식의 실행 계획을 반환하세요."""
 
 
-def create_supervisor_agent():
-    """Supervisor Agent 그래프 생성"""
+def create_reasoning_supervisor():
+    """생각하는 Supervisor Agent 생성"""
     
     # LLM 초기화
     model = init_chat_model(
         os.getenv("OPENAI_MODEL", "gpt-4o"),
-        model_provider=os.getenv("MODEL_PROVIDER", "openai")
+        model_provider=os.getenv("MODEL_PROVIDER", "openai"),
+        temperature=0
     )
     
-    # 라우팅 분석 노드
-    def analyze_request(state: SupervisorState) -> SupervisorState:
-        """사용자 요청 분석 및 라우팅"""
+    # 1. 요청 분석 및 계획 수립 노드
+    def plan_execution(state: SupervisorState) -> SupervisorState:
+        """사용자 요청을 분석하고 실행 계획 수립"""
         messages = state["messages"]
-        last_message = messages[-1].content if messages else ""
+        original_request = messages[-1].content if messages else ""
         
-        # 라우팅 분석
-        routing_prompt = f"""{SUPERVISOR_PROMPT}
+        print(f"\n🧠 [Planning] 요청 분석 중: {original_request[:100]}...")
+        
+        # LLM에게 실행 계획 요청
+        planning_prompt = f"""{SUPERVISOR_PLANNING_PROMPT}
 
-사용자 요청: {last_message}
+사용자 요청: {original_request}
 
-이 요청을 처리할 에이전트를 선택하세요: rag_agent, mcp_create_agent, sync_agent, final"""
+위 요청을 실행 가능한 단계로 분해하고 JSON 형식으로 반환하세요."""
         
-        response = model.invoke([SystemMessage(content=routing_prompt)])
-        next_agent = response.content.strip().lower()
+        response = model.invoke([SystemMessage(content=planning_prompt)])
         
-        # 유효성 검사
-        valid_agents = ["rag_agent", "mcp_create_agent", "sync_agent", "final"]
-        if next_agent not in valid_agents:
-            # 키워드 기반 폴백
-            text = last_message.lower()
-            if any(k in text for k in ["동기화", "sync", "최신", "가져와"]):
-                next_agent = "sync_agent"
-            elif any(k in text for k in ["찾아", "검색", "조회", "알려줘"]):
-                next_agent = "rag_agent"
-            elif any(k in text for k in ["작성", "생성", "만들어", "분석", "보내"]):
-                next_agent = "mcp_create_agent"
+        try:
+            # JSON 파싱
+            plan_text = response.content
+            # JSON 부분만 추출
+            start = plan_text.find('[')
+            end = plan_text.rfind(']') + 1
+            if start >= 0 and end > start:
+                plan_json = plan_text[start:end]
+                execution_plan = json.loads(plan_json)
             else:
-                next_agent = "final"
+                # 폴백: 단일 단계 계획
+                execution_plan = [{
+                    "step": 1,
+                    "action": "mcp_create_agent",
+                    "params": {},
+                    "description": original_request
+                }]
+        except Exception as e:
+            print(f"⚠️ 계획 파싱 실패: {e}, 단일 단계로 처리")
+            execution_plan = [{
+                "step": 1,
+                "action": "mcp_create_agent",
+                "params": {},
+                "description": original_request
+            }]
         
-        print(f"🎯 Supervisor 라우팅: {last_message[:50]}... → {next_agent}")
+        print(f"📋 실행 계획 ({len(execution_plan)} 단계):")
+        for step in execution_plan:
+            print(f"  {step['step']}. {step['action']}: {step['description']}")
         
         return {
             **state,
-            "next_agent": next_agent,
-            "routing_context": {
-                "original_request": last_message,
-                "selected_agent": next_agent
-            }
+            "original_request": original_request,
+            "execution_plan": execution_plan,
+            "current_step": 0,
+            "step_results": [],
+            "next_agent": "execute_step"
         }
     
-    # 라우팅 결정 함수
-    def route_to_agent(state: SupervisorState) -> Literal["rag_agent", "mcp_create_agent", "sync_agent", "final"]:
-        """다음 에이전트 결정"""
-        return state["next_agent"]
-    
-    # 최종 응답 노드
-    def final_response(state: SupervisorState) -> SupervisorState:
-        """간단한 질문에 직접 응답"""
-        messages = state["messages"]
-        last_message = messages[-1].content if messages else ""
+    # 2. 단계별 실행 노드
+    async def execute_step(state: SupervisorState) -> SupervisorState:
+        """현재 단계 실행"""
+        execution_plan = state["execution_plan"]
+        current_step = state["current_step"]
+        step_results = state["step_results"]
         
-        response = model.invoke([
-            SystemMessage(content="당신은 친절한 AI 어시스턴트입니다. 한국어로 답변하세요."),
-            HumanMessage(content=last_message)
+        if current_step >= len(execution_plan):
+            # 모든 단계 완료
+            return {
+                **state,
+                "next_agent": "synthesize_response"
+            }
+        
+        step_info = execution_plan[current_step]
+        action = step_info["action"]
+        params = step_info["params"]
+        
+        print(f"\n⚡ [Step {current_step + 1}/{len(execution_plan)}] {action}: {step_info['description']}")
+        
+        result = None
+        
+        # 이전 단계 결과 참조
+        if "input_from_step" in params:
+            prev_step = params["input_from_step"] - 1
+            if prev_step < len(step_results):
+                params["input"] = step_results[prev_step]["output"]
+        
+        if "message_from_step" in params:
+            prev_step = params["message_from_step"] - 1
+            if prev_step < len(step_results):
+                params["message"] = step_results[prev_step]["output"]
+        
+        # 액션 실행
+        if action == "slack_get_messages":
+            from tool.slack_tools import slack_list_channels
+            # 실제로는 메시지 조회 도구 사용
+            result = f"Slack #{params.get('channel', 'backend')} 채널의 메시지:\n[메시지 내용 샘플]"
+        
+        elif action == "summarize":
+            # LLM을 사용한 요약
+            input_text = params.get("input", "")
+            summary_prompt = f"다음 내용을 3-5줄로 요약해주세요:\n\n{input_text}"
+            summary_response = model.invoke([SystemMessage(content=summary_prompt)])
+            result = summary_response.content
+        
+        elif action == "discord_send_message":
+            from tool.discord_tools import discord_send_message
+            message = params.get("message", "")
+            send_result = discord_send_message.invoke({"message": message})
+            result = send_result
+        
+        elif action == "mcp_create_agent":
+            # MCP 에이전트 실행
+            from agent_V3.agent.agent_factory import create_dynamic_agent
+            
+            request = step_info["description"]
+            agent, _, _ = await create_dynamic_agent(request)
+            
+            inputs = {"messages": [{"role": "user", "content": request}]}
+            config = {"configurable": {"thread_id": f"supervisor_step_{current_step}"}}
+            
+            result_messages = []
+            async for chunk in agent.astream(inputs, config=config, stream_mode="values"):
+                if "messages" in chunk:
+                    result_messages = chunk["messages"]
+            
+            result = result_messages[-1].content if result_messages else "실행 완료"
+        
+        else:
+            result = f"알 수 없는 액션: {action}"
+        
+        print(f"✅ 결과: {str(result)[:200]}...")
+        
+        # 결과 저장
+        step_results.append({
+            "step": current_step + 1,
+            "action": action,
+            "output": result
+        })
+        
+        return {
+            **state,
+            "step_results": step_results,
+            "current_step": current_step + 1,
+            "next_agent": "execute_step"  # 다음 단계로
+        }
+    
+    # 3. 응답 합성 노드
+    def synthesize_response(state: SupervisorState) -> SupervisorState:
+        """모든 단계 결과를 종합하여 최종 응답 생성"""
+        step_results = state["step_results"]
+        original_request = state["original_request"]
+        
+        print(f"\n🎯 [Synthesis] 최종 응답 생성 중...")
+        
+        # 결과 요약
+        results_summary = "\n\n".join([
+            f"**단계 {r['step']}** ({r['action']}):\n{r['output']}"
+            for r in step_results
         ])
         
+        synthesis_prompt = f"""다음은 사용자 요청에 대한 단계별 실행 결과입니다.
+
+원본 요청: {original_request}
+
+실행 결과:
+{results_summary}
+
+위 결과를 바탕으로 사용자에게 전달할 최종 응답을 작성하세요. 
+각 단계에서 무엇을 했고, 최종 결과가 무엇인지 명확하게 설명하세요."""
+        
+        response = model.invoke([SystemMessage(content=synthesis_prompt)])
+        final_response = response.content
+        
+        print(f"✨ 최종 응답: {final_response[:200]}...")
+        
         return {
             **state,
-            "messages": [AIMessage(content=response.content)]
+            "final_response": final_response,
+            "messages": [AIMessage(content=final_response)],
+            "next_agent": "end"
         }
+    
+    # 라우팅 함수
+    def route_next(state: SupervisorState) -> str:
+        return state["next_agent"]
     
     # 그래프 구성
     workflow = StateGraph(SupervisorState)
     
     # 노드 추가
-    workflow.add_node("analyze", analyze_request)
-    workflow.add_node("final", final_response)
+    workflow.add_node("plan", plan_execution)
+    workflow.add_node("execute", execute_step)
+    workflow.add_node("synthesize", synthesize_response)
     
     # 엣지 추가
-    workflow.add_edge(START, "analyze")
+    workflow.add_edge(START, "plan")
+    
     workflow.add_conditional_edges(
-        "analyze",
-        route_to_agent,
+        "plan",
+        route_next,
         {
-            "rag_agent": "rag_agent",
-            "mcp_create_agent": "mcp_create_agent",
-            "sync_agent": "sync_agent",
-            "final": "final"
+            "execute_step": "execute",
+            "synthesize_response": "synthesize",
+            "end": END
         }
     )
-    workflow.add_edge("final", END)
+    
+    workflow.add_conditional_edges(
+        "execute",
+        route_next,
+        {
+            "execute_step": "execute",
+            "synthesize_response": "synthesize",
+            "end": END
+        }
+    )
+    
+    workflow.add_edge("synthesize", END)
     
     return workflow.compile()
 
 
 # ============================================================
-# 통합 Agent Factory (기존 코드 확장)
+# 사용 예시
 # ============================================================
-def create_integrated_agent_with_supervisor():
-    """
-    Supervisor + 전문 에이전트들을 통합한 시스템
-    """
-    from agent_V3.agent.agent_factory import create_dynamic_agent
-    from agent_V3.tool.sync_tools import (
-        check_sync_status,
-        full_sync_notion,
-        incremental_sync_notion,
-        auto_sync_after_notion_action
-    )
-    from agent_V3.tool.notion_search_tools import (
-        get_all_notion_pages,
-        get_notion_pages_after_date
-    )
+async def run_supervisor(user_request: str):
+    """Supervisor Agent 실행"""
+    supervisor = create_reasoning_supervisor()
     
-    # Supervisor 그래프
-    supervisor = create_supervisor_agent()
+    initial_state = {
+        "messages": [HumanMessage(content=user_request)],
+        "original_request": "",
+        "execution_plan": [],
+        "current_step": 0,
+        "step_results": [],
+        "next_agent": "",
+        "final_response": ""
+    }
     
-    # 전문 에이전트들을 함수로 래핑
-    async def rag_agent_node(state: SupervisorState) -> SupervisorState:
-        """RAG Agent 실행"""
-        print("📚 RAG Agent 실행 중...")
-        # TODO: RAG 검색 로직 구현
-        # 임베딩 DB에서 검색하고 답변 생성
-        
-        return {
-            **state,
-            "messages": [AIMessage(content="RAG Agent: 문서 검색 결과입니다. (구현 필요)")],
-            "next_agent": "final"
-        }
-    
-    async def mcp_create_agent_node(state: SupervisorState) -> SupervisorState:
-        """MCP Create Agent 실행"""
-        print("🛠️ MCP Create Agent 실행 중...")
-        
-        messages = state["messages"]
-        last_message = messages[-1].content if messages else ""
-        
-        # 동적 에이전트 생성 및 실행
-        agent, _, routing_info = await create_dynamic_agent(last_message)
-        
-        inputs = {"messages": [{"role": "user", "content": last_message}]}
-        config = {"configurable": {"thread_id": "supervisor_thread"}}
-        
-        result_messages = []
-        async for chunk in agent.astream(inputs, config=config, stream_mode="values"):
-            if "messages" in chunk:
-                result_messages = chunk["messages"]
-        
-        # Notion 작업 후 자동 동기화 트리거 확인
-        should_sync = "notion" in routing_info.get("contexts", [])
-        
-        response_content = result_messages[-1].content if result_messages else "작업 완료"
-        
-        new_state = {
-            **state,
-            "messages": [AIMessage(content=response_content)],
-            "sync_triggered": should_sync,
-            "next_agent": "auto_sync" if should_sync else "final"
-        }
-        
-        return new_state
-    
-    async def sync_agent_node(state: SupervisorState) -> SupervisorState:
-        """Sync Agent 실행"""
-        print("🔄 Sync Agent 실행 중...")
-        
-        messages = state["messages"]
-        last_message = messages[-1].content if messages else ""
-        text = last_message.lower()
-        
-        # 페이지 검색 요청 감지
-        if any(k in text for k in ["전체 페이지", "모든 페이지", "all pages"]):
-            result = await get_all_notion_pages()
-            if result["success"]:
-                pages_list = "\n".join([
-                    f"  • {p['title']} ({p['last_edited_time'][:10]})"
-                    for p in result["pages"][:20]
-                ])
-                response = f"""📄 전체 페이지 목록 (총 {result['total_count']}개):
-
-{pages_list}
-
-{'...' if result['total_count'] > 20 else ''}"""
-            else:
-                response = f"❌ 페이지 조회 실패: {result.get('error', '알 수 없는 오류')}"
-        
-        elif any(k in text for k in ["최근", "recent", "일주일", "며칠"]):
-            # 날짜 추출 시도
-            import re
-            days_match = re.search(r'(\d+)일', text)
-            days = int(days_match.group(1)) if days_match else 7
-            
-            result = await get_notion_pages_after_date(days_ago=days)
-            if result["success"]:
-                pages_list = "\n".join([
-                    f"  • {p['title']} ({p['last_edited_time'][:10]})"
-                    for p in result["pages"][:20]
-                ])
-                response = f"""📅 {result['filter_date']} 이후 페이지 (총 {result['total_count']}개):
-
-{pages_list}
-
-{'...' if result['total_count'] > 20 else ''}"""
-            else:
-                response = f"❌ 페이지 조회 실패: {result.get('error', '알 수 없는 오류')}"
-        
-        # 동기화 타입 결정
-        elif "전체" in text or "full" in text:
-            result = await full_sync_notion()
-        elif "상태" in text or "status" in text:
-            result = await check_sync_status()
-        else:
-            result = await incremental_sync_notion()
-        
-        # 결과 포맷팅
-        if result.get("success"):
-            response = f"""✅ 동기화 완료!
-
-📊 결과:
-- 새 페이지: {result.get('new_count', 0)}개
-- 업데이트: {result.get('updated_count', 0)}개
-- 총 임베딩: {result.get('total_embeddings', 0)}개
-
-{result.get('message', '')}"""
-        else:
-            response = f"❌ 동기화 실패: {result.get('error', '알 수 없는 오류')}"
-        
-        return {
-            **state,
-            "messages": [AIMessage(content=response)],
-            "next_agent": "final"
-        }
-    
-    async def auto_sync_node(state: SupervisorState) -> SupervisorState:
-        """자동 동기화 노드"""
-        print("⚡ 자동 동기화 실행 중...")
-        
-        result = await auto_sync_after_notion_action()
-        
-        # 기존 메시지에 동기화 결과 추가
-        messages = state["messages"]
-        last_message = messages[-1].content if messages else ""
-        
-        sync_info = f"\n\n🔄 자동 동기화: {result.get('new_count', 0)}개 새로 추가, {result.get('updated_count', 0)}개 업데이트됨"
-        
-        updated_message = AIMessage(content=last_message + sync_info)
-        
-        return {
-            **state,
-            "messages": [updated_message],
-            "next_agent": "final"
-        }
-    
-    # 통합 그래프 구성
-    workflow = StateGraph(SupervisorState)
-    
-    # 모든 노드 추가
-    workflow.add_node("supervisor", supervisor)
-    workflow.add_node("rag_agent", rag_agent_node)
-    workflow.add_node("mcp_create_agent", mcp_create_agent_node)
-    workflow.add_node("sync_agent", sync_agent_node)
-    workflow.add_node("auto_sync", auto_sync_node)
-    
-    # 엣지 구성
-    workflow.add_edge(START, "supervisor")
-    
-    # Supervisor의 조건부 라우팅
-    workflow.add_conditional_edges(
-        "supervisor",
-        lambda s: s["next_agent"],
-        {
-            "rag_agent": "rag_agent",
-            "mcp_create_agent": "mcp_create_agent",
-            "sync_agent": "sync_agent",
-            "final": END
-        }
-    )
-    
-    # 각 에이전트의 후속 처리
-    workflow.add_conditional_edges(
-        "mcp_create_agent",
-        lambda s: s["next_agent"],
-        {
-            "auto_sync": "auto_sync",
-            "final": END
-        }
-    )
-    
-    workflow.add_edge("rag_agent", END)
-    workflow.add_edge("sync_agent", END)
-    workflow.add_edge("auto_sync", END)
-    
-    return workflow.compile()
+    result = await supervisor.ainvoke(initial_state)
+    return result["final_response"]

@@ -1,4 +1,6 @@
-# agent_factory.py
+"""
+Agent Factory - 동적으로 에이전트를 생성하고 필요한 도구를 선택하는 팩토리
+"""
 import os
 import asyncio
 from typing import Any, Dict, Optional, List
@@ -11,66 +13,116 @@ from langchain_core.runnables import RunnableConfig
 from langchain.chat_models.base import init_chat_model
 from langchain.agents import create_agent
 
-from prompt_router import route_prompt
-from tools import get_tools_for_context, all_tools as LOCAL_TOOLS
+from agent_V3.router.prompt_router import route_prompt
+from agent_V3.tool.tools import get_tools_for_context, all_tools as LOCAL_TOOLS
 
 
 # ============================================================
 # 🧠 1. Dynamic Agent Factory
 # ============================================================
 async def create_dynamic_agent(
-    user_input: str,
-    checkpointer: Optional[MemorySaver] = None,
-    thread_id: Optional[str] = None
+    user_request: str
 ):
     """
-    1. 사용자 입력 분석 (prompt_router)
-    2. 컨텍스트에 맞는 in-process FastMCP 도구 선택
-    3. LangGraph ReAct Agent 생성 및 반환
+    사용자 요청을 분석하여 동적으로 에이전트 생성
     
+    Args:
+        user_request: 사용자의 요청 문자열
+        
     Returns:
-        (agent, client, routing_info)
-        - agent: LangGraph Agent Graph
-        - client: 항상 None (in-process 사용)
-        - routing_info: {"context": str, "servers": List[str], "error": Optional[str]}
+        tuple: (agent, tool_names, routing_info)
+            - agent: 생성된 LangGraph 에이전트
+            - tool_names: 선택된 도구 이름 리스트
+            - routing_info: 라우팅 정보 딕셔너리
     """
-    routing = route_prompt(user_input)
-    context = routing["context"]
-    contexts = routing.get("contexts", [context])  # 복합 컨텍스트 지원
-    system_prompt = routing["prompt"]
-
-    print(f"🔍 감지된 Context: {contexts}")
-
-    # In-process 도구 선택 (복합 컨텍스트 지원)
-    tools = get_tools_for_context(contexts)
-    connected_servers = [f"inprocess:{c}" for c in contexts] if tools else []
-    error_msg = None
-
-    if not tools:
-        print("⚠️ 사용 가능한 도구가 없습니다. 기본 대화 모드로 계속합니다.")
-
-    MODEL_NAME = os.getenv("OPENAI_MODEL", os.getenv("MODEL_NAME", "gpt-5"))
-    MODEL_PROVIDER = os.getenv("MODEL_PROVIDER", "openai")
-    model = init_chat_model(MODEL_NAME, model_provider=MODEL_PROVIDER)
-    cp = checkpointer or MemorySaver()
+    print(f"\n🔍 [Agent Factory] 요청 분석: {user_request[:100]}...")
     
-    # ✅ Agent 생성 시 명시적 설정
-    # ✅ Agent 생성 시 recursion_limit 증가
-    agent = create_agent(
-        model=model,
-        tools=tools,
-        system_prompt=system_prompt,
-        checkpointer=cp,
+    # 1. 요청 분석 및 컨텍스트 추출
+    contexts = analyze_request_contexts(user_request)
+    print(f"📍 감지된 컨텍스트: {', '.join(contexts)}")
+    
+    # 2. 컨텍스트에 맞는 도구 선택
+    selected_tools = []
+    tool_names = []
+    
+    for context in contexts:
+        if context in CONTEXT_TO_TOOLS:
+            context_tools = CONTEXT_TO_TOOLS[context]
+            for tool in context_tools:
+                if tool not in selected_tools:
+                    selected_tools.append(tool)
+                    tool_names.append(tool.name)
+    
+    # 3. 도구가 없으면 기본 도구 세트 사용
+    if not selected_tools:
+        print("⚠️ 특정 컨텍스트를 감지하지 못함, 기본 도구 사용")
+        selected_tools = [
+            list_available_tools,
+            get_tool_info,
+            suggest_workflow
+        ]
+        tool_names = [tool.name for tool in selected_tools]
+    
+    # 4. 항상 메타 도구 추가
+    meta_tools = [list_available_tools, get_tool_info, suggest_workflow]
+    for tool in meta_tools:
+        if tool not in selected_tools:
+            selected_tools.append(tool)
+            if tool.name not in tool_names:
+                tool_names.append(tool.name)
+    
+    print(f"🛠️ 선택된 도구 ({len(selected_tools)}개): {', '.join(tool_names)}")
+    
+    # 5. LLM 초기화
+    model = init_chat_model(
+        os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        model_provider=os.getenv("MODEL_PROVIDER", "openai"),
+        temperature=0
     )
-
+    
+    # 6. 도구를 LLM에 바인딩
+    model_with_tools = model.bind_tools(selected_tools)
+    
+    # 7. 시스템 프롬프트 생성
+    system_prompt = create_system_prompt(contexts, tool_names)
+    
+    # 8. 에이전트 상태 정의
+    class AgentState(TypedDict):
+        messages: Annotated[list, add_messages]
+    
+    # 9. 에이전트 그래프 구성
+    def call_model(state: AgentState):
+        messages = state["messages"]
+        # 시스템 메시지 추가
+        messages_with_system = [SystemMessage(content=system_prompt)] + messages
+        response = model_with_tools.invoke(messages_with_system)
+        return {"messages": [response]}
+    
+    workflow = StateGraph(AgentState)
+    workflow.add_node("agent", call_model)
+    workflow.add_node("tools", ToolNode(selected_tools))
+    
+    workflow.add_edge(START, "agent")
+    workflow.add_conditional_edges(
+        "agent",
+        tools_condition,
+        {
+            "tools": "tools",
+            END: END
+        }
+    )
+    workflow.add_edge("tools", "agent")
+    
+    agent = workflow.compile()
+    
+    # 10. 라우팅 정보 반환
     routing_info = {
-        "context": context,
         "contexts": contexts,
-        "servers": connected_servers,
-        "error": error_msg
+        "tool_count": len(selected_tools),
+        "has_meta_tools": any(t.name in ["list_available_tools", "get_tool_info", "suggest_workflow"] for t in selected_tools)
     }
-
-    return agent, None, routing_info
+    
+    return agent, tool_names, routing_info
 
 
 # ============================================================

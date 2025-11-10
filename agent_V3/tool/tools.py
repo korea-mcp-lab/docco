@@ -1,11 +1,12 @@
 """
 통합 Tools - 모든 LangChain 도구를 중앙에서 관리
 """
+
 from typing import List
 from langchain_core.tools import BaseTool
 
 # Notion 도구
-from agent_V3.tool.notion_search_tools import (
+from tool.notion_tools import (
     search_all_notion_pages,
     search_notion_pages_by_date,
     search_recent_notion_pages,
@@ -14,33 +15,39 @@ from agent_V3.tool.notion_search_tools import (
 )
 
 # Discord 도구
-from agent_V3.tool.discord_tools import (
+from tool.discord_tools import (
     discord_send_message,
     discord_get_messages
 )
 
 # Slack 도구
-from agent_V3.tool.slack_tools import (
-    slack_send_message,
-    slack_get_messages
+from tool.slack_tools import (
+    slack_post_message,
+    slack_list_channels,
+    slack_get_channel_messages
 )
 
 # Jira 도구
-from agent_V3.tool.jira_tools import (
-    create_jira_ticket,
-    get_jira_issue
+from tool.jira_tools import (
+    jira_list_projects,
+    jira_create_issue,
+    jira_search_issues,
+    jira_update_issue,
+    jira_add_comment
 )
 
 # Mattermost 도구
-from agent_V3.tool.mattermost_tools import (
-    read_mattermost_channel,
-    send_mattermost_message
+from tool.mattermost_tools import (
+    mattermost_read_channel,
+    mattermost_send_message,
+    mattermost_list_channels
 )
 
 # GitHub 도구
-from agent_V3.tool.github_tools import (
-    read_github_repository,
-    list_github_repo_files
+from tool.github_tools import (
+    github_create_issue,
+    github_list_issues,
+    github_get_repo_info
 )
 
 
@@ -59,21 +66,27 @@ ALL_TOOLS: List[BaseTool] = [
     discord_send_message,
     discord_get_messages,
     
-    # Slack 도구 (2개)
-    slack_send_message,
-    slack_get_messages,
+    # Slack 도구 (3개)
+    slack_post_message,
+    slack_list_channels,
+    slack_get_channel_messages,
     
-    # Jira 도구 (2개)
-    create_jira_ticket,
-    get_jira_issue,
+    # Jira 도구 (5개)
+    jira_list_projects,
+    jira_create_issue,
+    jira_search_issues,
+    jira_update_issue,
+    jira_add_comment,
     
-    # Mattermost 도구 (2개)
-    read_mattermost_channel,
-    send_mattermost_message,
+    # Mattermost 도구 (3개)
+    mattermost_read_channel,
+    mattermost_send_message,
+    mattermost_list_channels,
     
-    # GitHub 도구 (2개)
-    read_github_repository,
-    list_github_repo_files,
+    # GitHub 도구 (3개)
+    github_create_issue,
+    github_list_issues,
+    github_get_repo_info
 ]
 
 
@@ -82,10 +95,10 @@ ALL_TOOLS: List[BaseTool] = [
 # ============================================================
 NOTION_TOOLS = ALL_TOOLS[0:5]
 DISCORD_TOOLS = ALL_TOOLS[5:7]
-SLACK_TOOLS = ALL_TOOLS[7:9]
-JIRA_TOOLS = ALL_TOOLS[9:11]  # 2개로 변경
-MATTERMOST_TOOLS = ALL_TOOLS[11:13]  # 인덱스 조정
-GITHUB_TOOLS = ALL_TOOLS[13:15]  # 인덱스 조정
+SLACK_TOOLS = ALL_TOOLS[7:10]
+JIRA_TOOLS = ALL_TOOLS[10:15]
+MATTERMOST_TOOLS = ALL_TOOLS[15:18]
+GITHUB_TOOLS = ALL_TOOLS[18:21]
 
 
 # ============================================================
