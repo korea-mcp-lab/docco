@@ -4,6 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sshtunnel import SSHTunnelForwarder
+from app.utils import embeddings_pinecone
 
 from app.api.v1.endpoints import auths, documents, teams, chats, docco
 from app.db.session import db_engine 
@@ -11,32 +12,55 @@ from app.db.base import Base
 from app.core import error_handlers
 
 from app.core.config import get_setting
+import asyncio
 
 
 settings = get_setting()
-tunnel = None  # 전역 SSH 터널 변수
+tunnel = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global tunnel
-
+    
     print("[STARTUP] SSH 터널 연결 중...")
-    tunnel = SSHTunnelForwarder(
-        (settings.SSH_HOST, settings.SSH_PORT),
-        ssh_username=settings.SSH_USER,
-        ssh_pkey=settings.SSH_KEY_PATH,
-        remote_bind_address=(settings.RDS_ENDPOINT, settings.RDS_PORT),
-        local_bind_address=(settings.LOCAL_BIND_HOST, settings.LOCAL_BIND_PORT)
-    )
-    tunnel.start()
-    print(f"[SSH] 터널 연결 완료 → {settings.LOCAL_BIND_HOST}:{settings.LOCAL_BIND_PORT}")
+    try:
+        tunnel = SSHTunnelForwarder(
+            (settings.SSH_HOST, settings.SSH_PORT),
+            ssh_username=settings.SSH_USER,
+            ssh_pkey=settings.SSH_KEY_PATH,
+            remote_bind_address=(settings.RDS_ENDPOINT, settings.RDS_PORT),
+            local_bind_address=(settings.LOCAL_BIND_HOST, settings.LOCAL_BIND_PORT)
+        )
+        
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, tunnel.start) 
+        
+        print(f"[SSH] 터널 연결 완료 → {settings.LOCAL_BIND_HOST}:{settings.LOCAL_BIND_PORT}")
+    except Exception as e:
+        print(f"❌ [SSH] 터널 연결 실패: {e}")
+        raise
 
+
+    print("[STARTUP] Pinecone 인덱스 설정 중...")
+    await embeddings_pinecone.setup_pinecone_index()
+    print("[STARTUP] Pinecone 인덱스 준비 완료.")
+
+    # DB 테이블 생성
+    print("[STARTUP] 데이터베이스 테이블 생성 중...")
     async with db_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all) 
+    print("[STARTUP] 데이터베이스 준비 완료.")
     
     yield
     
+    # --- ⬇️ 애플리케이션 종료(Shutdown) 로직 ⬇️ ---
+    print("[SHUTDOWN] 데이터베이스 엔진 종료 중...")
     await db_engine.dispose()
+
+    if tunnel and tunnel.is_active:
+        print("[SHUTDOWN] SSH 터널 닫는 중...")
+        tunnel.stop() 
+        print("[SHUTDOWN] SSH 터널 닫기 완료.")
 
 app = FastAPI(
     root_path="/api/v1",

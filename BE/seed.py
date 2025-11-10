@@ -8,7 +8,6 @@ from app.models.teams import Team
 DATABASE_URL = "mysql+pymysql://root:1234@localhost:3306/fastapi_db"
 
 engine = create_engine(DATABASE_URL)
-# Base = declarative_base()  # [삭제] 이 라인을 삭제합니다.
 
 user_team_association = None
 
