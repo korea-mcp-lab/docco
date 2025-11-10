@@ -6,7 +6,6 @@ from sqlalchemy import func
 from fastapi import HTTPException, status 
 from datetime import datetime, timedelta, timezone
 
-# from app.crud.crud_auth_team import verify_team_membership
 from app.models.enums import DocumentStatus, DocumentCategory 
 from app.models.documents import Document
 from app.models.users import User  
