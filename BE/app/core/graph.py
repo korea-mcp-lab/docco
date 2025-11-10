@@ -9,6 +9,7 @@ from langgraph.prebuilt import create_react_agent
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 from app.core.config import settings
+import asyncio
 
 graph_builder = StateGraph(MessagesState)
 
@@ -243,49 +244,54 @@ super_visor = SuperVisor()
 # ======================================
 # 🚀 메인 실행 (터미널에서 직접 실행용)
 # ======================================
-# if __name__ == "__main__":
-#     import sys
+async def main():
+    # import sys
     
-#     # Python 경로에 BE 디렉토리 추가 (상위의 상위 디렉토리)
-#     current_dir = os.path.dirname(os.path.abspath(__file__))
-#     print(f"Current Directory: {current_dir}")
-#     be_dir = os.path.dirname(os.path.dirname(current_dir))
-#     print(f"BE Directory: {be_dir}")
-#     if be_dir not in sys.path:
-#         sys.path.insert(0, be_dir)
+    # Python 경로에 BE 디렉토리 추가 (상위의 상위 디렉토리)
+    # current_dir = os.path.dirname(os.path.abspath(__file__))
+    # print(f"Current Directory: {current_dir}")
+    # be_dir = os.path.dirname(os.path.dirname(current_dir))
+    # print(f"BE Directory: {be_dir}")
+    # if be_dir not in sys.path:
+        # sys.path.insert(0, be_dir)
     
-#     print("=" * 60)
-#     print("🤖 LangGraph Agent - 대화형 모드")
-#     print("=" * 60)
-#     print("종료하려면 'quit', 'exit', 또는 'q'를 입력하세요.\n")
+    print("=" * 60)
+    print("🤖 LangGraph Agent - 대화형 모드")
+    print("=" * 60)
+    print("종료하려면 'quit', 'exit', 또는 'q'를 입력하세요.\n")
     
-#     while True:
-#         try:
-#             # 사용자 입력 받기
-#             user_input = input("💬 질문을 입력하세요: ").strip()
+    while True:
+        try:
+            # 사용자 입력 받기
+            user_input = input("💬 질문을 입력하세요: ").strip()
             
-#             # 종료 조건
-#             if user_input.lower() in ['quit', 'exit', 'q', '종료']:
-#                 print("\n👋 프로그램을 종료합니다.")
-#                 break
+            # 종료 조건
+            if user_input.lower() in ['quit', 'exit', 'q', '종료']:
+                print("\n👋 프로그램을 종료합니다.")
+                break
             
-#             # 빈 입력 처리
-#             if not user_input:
-#                 print("⚠️  질문을 입력해주세요.\n")
-#                 continue
+            # 빈 입력 처리
+            if not user_input:
+                print("⚠️  질문을 입력해주세요.\n")
+                continue
             
-#             print("\n" + "-" * 60)
-#             print("🔄 에이전트 실행 중...\n")
+            print("\n" + "-" * 60)
+            print("🔄 에이전트 실행 중...\n")
             
-#             # 스트리밍 방식으로 응답 출력
-#             for message in super_visor.stream([HumanMessage(content=user_input)]):
-#                 pass  # pretty_print()가 이미 함수 내부에서 실행됨
+            # 스트리밍 방식으로 응답 출력
+            async for message in super_visor.stream([HumanMessage(content=user_input)]):
+                pass  # pretty_print()가 이미 함수 내부에서 실행됨
             
-#             print("\n" + "-" * 60 + "\n")
+            print("\n" + "-" * 60 + "\n")
             
-#         except KeyboardInterrupt:
-#             print("\n\n👋 프로그램을 종료합니다.")
-#             sys.exit(0)
-#         except Exception as e:
-#             print(f"\n❌ 오류 발생: {e}\n")
-#             continue
+        except KeyboardInterrupt:
+            print("\n\n👋 프로그램을 종료합니다.")
+        except Exception as e:
+            print(f"\n❌ 오류 발생: {e}\n")
+            continue
+        
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\n👋 프로그램이 강제 종료되었습니다.")
