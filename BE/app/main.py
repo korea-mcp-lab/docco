@@ -11,11 +11,10 @@ from app.db.session import db_engine
 from app.db.base import Base        
 from app.core import error_handlers
 
-from app.core.config import get_setting
+from app.core.config import settings
 import asyncio
 
 
-settings = get_setting()
 tunnel = None
 
 @asynccontextmanager

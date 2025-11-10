@@ -7,14 +7,13 @@ Notion API 클라이언트 래퍼
 
 from typing import List, Dict, Any, Optional
 from notion_client import AsyncClient
-from app.core.config import get_setting
+from app.core.config import settings
 
 
 class NotionClient:
     """Notion API 클라이언트"""
     
     def __init__(self):
-        settings = get_setting()
         api_key = settings.NOTION_API_KEY
         if not api_key:
             raise RuntimeError("❌ NOTION_API_KEY 환경 변수가 설정되지 않았습니다.")
@@ -141,7 +140,6 @@ class NotionClient:
 # Backward compatibility
 def get_notion_client() -> AsyncClient:
     """기존 코드 호환용 (직접 Client 반환)"""
-    settings = get_setting()
     api_key = settings.NOTION_API_KEY
     if not api_key:
         raise RuntimeError("❌ NOTION_API_KEY 환경 변수가 설정되지 않았습니다.")
