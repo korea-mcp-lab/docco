@@ -63,7 +63,7 @@ openai==2.7.0
 openapi-pydantic==0.5.1
 orjson==3.11.4
 ormsgpack==1.11.0
-packagiing
+packaging
 paramiko==3.5.1
 pluggy==1.6.0
 pathable==0.4.4
