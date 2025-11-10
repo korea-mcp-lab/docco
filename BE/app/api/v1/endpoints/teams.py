@@ -47,7 +47,7 @@ async def get_my_teams(
             teamCode=team.teamCode,
             projectName=team.projectName,
             description=team.description,
-            inviteCode=team.inviteCode,
+            inviteCode=f"{FRONTEND_URL_PROD}/teams/join/{team.inviteCode}",
             member_count=member_count,
             created_at=team.created_at
         )
@@ -107,7 +107,7 @@ async def create_team(
         teamCode=db_team.teamCode,
         projectName=db_team.projectName,
         description=db_team.description,
-        inviteCode=db_team.inviteCode,
+        inviteCode=f"{FRONTEND_URL_PROD}/teams/join/{db_team.inviteCode}",
         member_count=member_count,
         created_at=db_team.created_at
     )
@@ -148,7 +148,7 @@ async def get_team_by_invite_code(
         teamCode=db_team.teamCode,
         projectName=db_team.projectName,
         description=db_team.description,
-        inviteCode=db_team.inviteCode,
+        inviteCode=f"{FRONTEND_URL_PROD}/teams/join/{db_team.inviteCode}",
         member_count=member_count,
         created_at=db_team.created_at
     )
@@ -200,7 +200,7 @@ async def join_team(
         teamCode=db_team.teamCode,
         projectName=db_team.projectName,
         description=db_team.description,
-        inviteCode=db_team.inviteCode,
+        inviteCode=f"{FRONTEND_URL_PROD}/teams/join/{db_team.inviteCode}",
         member_count=member_count,
         created_at=db_team.created_at
     )
@@ -239,7 +239,7 @@ async def get_team(
         teamCode=db_team.teamCode,
         projectName=db_team.projectName,
         description=db_team.description,
-        inviteCode=db_team.inviteCode,
+        inviteCode=f"{FRONTEND_URL_PROD}/teams/join/{db_team.inviteCode}",
         member_count=member_count,
         members=members,
         created_at=db_team.created_at
@@ -309,7 +309,7 @@ async def update_team(
         teamCode=updated_team.teamCode,
         projectName=updated_team.projectName,
         description=updated_team.description,
-        inviteCode=updated_team.inviteCode,
+        inviteCode=f"{FRONTEND_URL_PROD}/teams/join/{updated_team.inviteCode}",
         member_count=member_count,
         created_at=updated_team.created_at
     )
