@@ -147,8 +147,8 @@ export default function DashboardOverview() {
             </div>
           ) : recentDocuments.length === 0 ? (
             <div className="text-center py-12 text-gray-500">
-              <i className="ri-file-list-line text-4xl mb-2"></i>
-              <p className="text-sm">문서가 없습니다</p>
+              {/* <i className="ri-file-list-line text-4xl"></i> */}
+              <p className="text-sm mt-2">문서가 없습니다</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -193,7 +193,8 @@ export default function DashboardOverview() {
             </div>
           ) : recentlyCreated.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
-              <p className="text-sm">문서가 없습니다</p>
+              {/* <i className="ri-file-list-line text-4xl"></i> */}
+              <p className="text-sm mt-2">문서가 없습니다</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -228,8 +229,8 @@ export default function DashboardOverview() {
           </div>
         ) : recentlyModified.length === 0 ? (
           <div className="text-center py-12 text-gray-500">
-            <i className="ri-file-list-line text-4xl mb-2"></i>
-            <p className="text-sm">문서가 없습니다</p>
+              {/* <i className="ri-file-list-line text-4xl"></i> */}
+              <p className="text-sm mt-2">문서가 없습니다</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
