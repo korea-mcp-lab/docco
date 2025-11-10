@@ -1,4 +1,5 @@
 # BE/app/utils/mattermost_client.py
+from typing import Optional, Dict, Any
 
 import httpx
 from datetime import datetime, timezone
@@ -14,6 +15,29 @@ class MattermostClient:
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json"
         }
+
+    async def get_user_profile(self, mm_user_id: str) -> Optional[
+        Dict[str, Any]]:
+        """
+        [어드민 봇 전용]
+        Mattermost 사용자 ID를 이용해 해당 사용자의 전체 프로필
+        (이메일 포함)을 조회합니다.
+        """
+        try:
+            response = await self.http_client.get(
+                f"/users/{mm_user_id}",
+                headers=self.headers
+            )
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as e:
+            print(f"API 오류 (get_user_profile): {e.response.status_code}")
+            # 403 Forbidden이면 봇이 어드민 권한이 없는 것입니다.
+            return None
+        except httpx.RequestError as e:
+            print(f"요청 오류 (get_user_profile): {e}")
+            return None
+
 
     async def get_all_channel_posts(self, channel_id: str, page_size: int = 60):
         """

@@ -1,9 +1,15 @@
-# BE/app/api/v1/endpoints/mattermost.py
-
-from fastapi import APIRouter, Form, Depends, Request
+from typing import Optional
 from app.utils.mattermost_client import MattermostClient
 from app.schemas.mattermost import SummarizeRequest, SummarizeResponse, ChatHistoryItem
 from app.core.config import get_setting, Settings
+from fastapi import APIRouter, Form, Depends, Request, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.db.session import get_db_session
+from app.crud import crud_mattermost
+
+from app.crud.crud_mattermost import get_user_by_email
+from app.crud.crud_mattermost import link_user_and_register_team_channel
+from app.models.mattermost_registraction import MattermostRegistration
 
 router = APIRouter(
     tags=["Mattermost"]
@@ -22,35 +28,82 @@ def get_mattermost_client(
         token=settings.MATTERMOST_BOT_TOKEN
     )
 
-
 # --- Endpoint 1: 슬래시 명령어 (Form 데이터) ---
 @router.post("/save-channel",
+             tags=["Mattermost"],
              summary="Mattermost 슬래시 명령어 (채널 등록)")
 async def handle_register_channel(
-        # Mattermost가 'application/x-www-form-urlencoded'로 전송하므로 Form 사용
-        channel_id: str = Form(...),
-        team_id: str = Form(...),
-        user_id: str = Form(...),
-        user_name: str = Form(...)
+    db: AsyncSession = Depends(get_db_session),
+    mm_client: MattermostClient = Depends(get_mattermost_client),
+    channel_id: str = Form(...),
+    team_id: str = Form(...),
+    user_id: str = Form(...),  # Mattermost 유저 ID (예: "utn7er...")
+    user_name: str = Form(...),  # Mattermost 유저명
+    channel_name: str = Form(...),  # Mattermost 채널명
+    text: Optional[str] = Form(None)  # 사용자가 입력한 별칭 (예: /register my-alias)
 ):
     """
-    Mattermost 슬래시 명령어를 받아, 채널 ID와 사용자 ID를
-    서비스 DB에 저장하는 로직을 처리합니다.
+        [어드민 봇 전용]
+        /register [별칭]
+
+        봇이 API로 사용자의 이메일을 자동 조회하여 Docco 계정과 연동합니다.
+        [별칭]이 제공되면 해당 별칭으로, 없으면 채널 기본 이름으로 등록합니다.
     """
-    print("--- Mattermost 슬래시 명령어 수신 ---")
-    print(f"  - 실행 사용자 (ID): {user_name} ({user_id})")
-    print(f"  - 채널 ID (저장 대상): {channel_id}")
-    print(f"  - 팀 ID: {team_id}")
+    print(f"--- Mattermost 연동/등록 시도 (어드민 모드) ---")
+    print(f"  - MM 사용자: {user_name} (mm_id: {user_id})")
+    print(f"  - 채널: {channel_name} (channel_id: {channel_id})")
+    print(f"  - 입력된 별칭: {text}")
 
-    # [TODO] /crud 디렉토리의 함수를 호출하여 DB에 저장
-    # 예: await crud.mattermost.register_channel(db, user_id=user_id, channel_id=channel_id)
+    # --- 1. text 파라미터 파싱 ---
+    parts = text.strip().split(maxsplit=1)
+    if not parts:
+        return {
+            "response_type": "ephemeral",
+            "text": "❌ 등록 실패: Docco 팀 초대 코드를 입력해야 합니다.\n"
+                    "   (사용법: `/register [초대코드] [별칭]`)"
+        }
 
-    # Mattermost에 즉시 응답 (ephemeral = 나에게만 보임)
-    response_payload = {
-        "response_type": "ephemeral",
-        "text": f"✅ 현재 채널(ID: {channel_id})이 Dokko AI 서비스에 성공적으로 등록되었습니다."
-    }
-    return response_payload
+    docco_invite_code = parts[0]
+    alias_text = parts[1] if len(parts) > 1 else None  # 별칭은 선택 사항
+
+    print(f"  - MM 사용자: {user_name} (mm_id: {user_id})")
+    print(f"  - Docco 초대 코드: {docco_invite_code}")
+    print(f"  - 입력된 별칭: {alias_text}")
+
+    try:
+        # --- 2. 봇이 API로 사용자의 이메일 조회 (변경 없음) ---
+        user_profile = await mm_client.get_user_profile(user_id)
+        if not user_profile or not user_profile.get("email"):
+            raise Exception("봇이 어드민 권한이 없거나 API로 이메일을 조회할 수 없습니다.")
+
+        docco_email = user_profile.get("email")
+        print(f"  - 조회된 이메일: {docco_email}")
+
+        # --- 3. [수정] 새 CRUD 함수 호출 (inviteCode 사용) ---
+        registration = await crud_mattermost.link_user_and_register_team_channel(
+            db=db,
+            mm_user_id=user_id,
+            docco_email=docco_email,
+            docco_invite_code=docco_invite_code,
+            channel_id=channel_id,
+            mm_team_id=team_id,
+            channel_name=channel_name,
+            alias_text=alias_text
+        )
+
+        response_payload = {
+            "response_type": "ephemeral",
+            "text": f"✅ 계정 자동 연결 성공! (Mattermost: {user_name} <-> Docco: {docco_email})\n"
+                    f"✅ '{registration.team.projectName}' 팀의 채널을 **'{registration.alias}'** 별칭으로 등록(업데이트)했습니다."
+        }
+        return response_payload
+
+    except Exception as e:
+        print(f"[에러] {str(e)}")
+        return {
+            "response_type": "ephemeral",
+            "text": f"❌ 채널 등록 실패: {str(e)}"
+        }
 
 
 # --- Endpoint 2: AI Agent 요약 요청 (JSON) ---
@@ -68,7 +121,6 @@ async def summarize_channel(
     """
     channel_id = request.channel_id
 
-    # 의존성 주입으로 받은 클라이언트를 사용
     posts = await mm_client.get_all_channel_posts(channel_id)
 
     posts_data = []
