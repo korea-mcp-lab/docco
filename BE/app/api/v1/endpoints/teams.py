@@ -18,6 +18,8 @@ from app.models.tokens import TokenSource
 router = APIRouter()
 TAGS = ["Teams"]
 
+FRONTEND_URL_PROD = "https://k13a404.p.ssafy.io"
+
 
 @router.get(
     "/",
@@ -396,8 +398,8 @@ async def create_team_invite_url(
     new_invite_code = await crud_team.regenerate_invite_code(db, db_team)
 
     # 초대 URL 생성
-    base_url = f"{request.url.scheme}://{request.url.netloc}"
-    invite_url = f"{base_url}/api/v1/teams/join/{new_invite_code}"
+    base_url = FRONTEND_URL_PROD
+    invite_url = f"{base_url}/teams/join/{new_invite_code}"
 
     return {"data": TeamInviteUrl(inviteUrl=invite_url)}
 
