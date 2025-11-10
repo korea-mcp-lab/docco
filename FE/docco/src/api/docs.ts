@@ -82,12 +82,11 @@ export const getDocs = async (params: GetDocsParams): Promise<Document[]> => {
 };
 
 // 최근 열람한 문서 조회
-export const getRecentDocs = async (limit: number = 10): Promise<Document[]> => {
+export const getRecentDocs = async (teamId: number, limit: number = 10): Promise<Document[]> => {
   try {
     const response = await apiClient.get<DocumentsResponse>(
-      `/api/v1/docs/recent?limit=${limit}`
+      `/api/v1/docs/recent?team_id=${teamId}&limit=${limit}`
     );
-    
     return response.data.data;
   } catch (error) {
     console.error('최근 열람 문서 조회 실패:', error);

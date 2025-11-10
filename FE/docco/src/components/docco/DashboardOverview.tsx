@@ -45,8 +45,8 @@ export default function DashboardOverview() {
       try {
         setDocsLoading(true);
         
-        // 최근 열람한 문서 API 사용 (limit 4)
-        const recent = await getRecentDocs(4);
+        // 최근 열람한 문서 API 사용
+        const recent = await getRecentDocs(Number(teamId), 4);
         setRecentDocuments(recent);
 
         // 전체 문서 조회 (최근 7일)
