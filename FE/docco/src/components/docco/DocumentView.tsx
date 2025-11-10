@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Card from '../common/Card';
-import Button from '../common/Button';
 import Input from '../common/Input';
 import { getTypeIcon, getTypeName, getStatusBadge } from '../../utils/documentUtils';
 import { getDocs } from '../../api/docs';
@@ -81,10 +80,10 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
           <h1 className="text-2xl font-bold text-gray-900">{getTypeName(documentType)}</h1>
           <p className="text-gray-600 mt-1">{filteredDocuments.length}개의 문서</p>
         </div>
-        <Button>
+        {/* <Button>
           <i className="ri-add-line mr-2"></i>
           새 문서 작성
-        </Button>
+        </Button> */}
       </div>
 
       {/* 검색 및 필터 */}
@@ -207,14 +206,13 @@ export default function DocumentView({ documentType }: DocumentViewProps) {
       {!loading && filteredDocuments.length === 0 && (
         <Card className="text-center py-12">
           <i className="ri-file-text-line text-4xl text-gray-300 mb-4"></i>
-          <h3 className="text-lg font-medium text-gray-900 mb-2">문서가 없습니다</h3>
-          <p className="text-gray-600 mb-4">
+          <p className="text-gray-600 mt-2">
             {searchQuery ? '검색 조건에 맞는 문서를 찾을 수 없습니다.' : '아직 작성된 문서가 없습니다.'}
           </p>
-          <Button>
+          {/* <Button>
             <i className="ri-add-line mr-2"></i>
             새 문서 작성
-          </Button>
+          </Button> */}
         </Card>
       )}
     </div>

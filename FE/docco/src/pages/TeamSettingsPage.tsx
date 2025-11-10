@@ -121,15 +121,9 @@ export default function TeamSettingsPage() {
     fetchTokens();
   }, [teamId]);
 
-  // 초대 URL 생성
-  const getInviteUrl = () => {
-    return `${window.location.origin}/api/v1/teams/join/${teamData.inviteCode}`;
-  };
-
   // 초대 URL 복사 핸들러
   const handleCopyInviteUrl = () => {
-    const inviteUrl = getInviteUrl();
-    navigator.clipboard.writeText(inviteUrl);
+    navigator.clipboard.writeText(teamData.inviteCode);
     alert('초대 URL이 복사되었습니다!');
   };
 
@@ -435,7 +429,7 @@ export default function TeamSettingsPage() {
               <label className="block text-sm font-medium text-gray-700 mb-2">초대 URL</label>
               <div className="flex items-center space-x-3">
                 <code className="flex-1 text-sm font-mono text-primary bg-white px-4 py-2 rounded-lg border border-blue-200 overflow-x-auto">
-                  {teamData.inviteCode ? getInviteUrl() : '로딩 중...'}
+                  {teamData.inviteCode}
                 </code>
                 <Button 
                   size="md" 
