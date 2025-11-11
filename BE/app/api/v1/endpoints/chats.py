@@ -101,7 +101,8 @@ async def send_chat_and_stream(
         db=db, 
         message_in=message_in, 
         chat_room_id=chat_room_id, 
-        user_id=current_user.id
+        user_id=current_user.id,
+        role="user"
     )
 
     generator = _ai_agent_stream(message_in.content, chat_room_id)
@@ -197,7 +198,8 @@ async def _ai_agent_stream(prompt: str, chat_room_id: int):
                     db=db,
                     message_in=ai_message_in,
                     chat_room_id=chat_room_id,
-                    user_id=None  # AI 메시지의 경우 user_id를 None으로 설정
+                    user_id=None,
+                    role="ai"
                 )
                 await db.commit()
                 print(f"[SSE Stream] Saved AI message to DB for chat_room {chat_room_id}")

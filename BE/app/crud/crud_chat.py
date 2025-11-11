@@ -48,12 +48,12 @@ async def get_messages_by_chatroom(db: AsyncSession, chat_room_id: int) -> List[
     result = await db.execute(stmt)
     return result.scalars().all()
 
-async def create_message(db: AsyncSession, message_in: MessageCreate, chat_room_id: int, user_id: int) -> Message:
+async def create_message(db: AsyncSession, message_in: MessageCreate, chat_room_id: int, user_id: int, role: str) -> Message:
     db_msg = Message(
         chat_room_id=chat_room_id, 
         user_id=user_id, 
         content=message_in.content, 
-        role="user"
+        role=role
     )
     db.add(db_msg)
     await db.commit()
