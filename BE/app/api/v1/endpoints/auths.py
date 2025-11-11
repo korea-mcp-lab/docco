@@ -8,27 +8,25 @@ from app.db.session import get_db_session
 from app.crud import crud_auth
 from app.core.jwt_utils import create_access_token
 from app.core.redis_client import get_redis_client
-from app.core.config import get_setting
 from app.core.auth import get_current_user
 from app.schemas.response import SuccessResponse
 from app.schemas.auths import UserRead, LogoutResponse
-    
-settings = get_setting()
+from app.core.config import settings
 
 router = APIRouter(
     tags=["auths"],
     responses={404: {"description": "Not found"}}
 )
 
-SSAFY_CLIENT_ID = settings.SSAFY_CLIENT_ID
-SSAFY_CLIENT_SECRET = settings.SSAFY_CLIENT_SECRET
+# SSAFY_CLIENT_ID = settings.SSAFY_CLIENT_ID
+# SSAFY_CLIENT_SECRET = settings.SSAFY_CLIENT_SECRET
 # ngrok 환경에서만 사용하는 리다이렉트 주소. ....free.dev 앞까지 전부 바꿔야함. (박심인)
-SSAFY_REDIRECT_URI = settings.SSAFY_REDIRECT_URI
-SSAFY_TOKEN_URL = settings.SSAFY_TOKEN_URL
-SSAFY_USERINFO_URL = settings.SSAFY_USERINFO_URL
-SSAFY_AUTH_URL = settings.SSAFY_AUTH_URL
-SSAFY_USER_API_BASE = settings.SSAFY_USER_API_BASE
-SSAFY_API_KEY = settings.SSAFY_API_KEY
+# SSAFY_REDIRECT_URI = settings.SSAFY_REDIRECT_URI
+# SSAFY_TOKEN_URL = settings.SSAFY_TOKEN_URL
+# SSAFY_USERINFO_URL = settings.SSAFY_USERINFO_URL
+# SSAFY_AUTH_URL = settings.SSAFY_AUTH_URL
+# SSAFY_USER_API_BASE = settings.SSAFY_USER_API_BASE
+# SSAFY_API_KEY = settings.SSAFY_API_KEY
 
 FRONTEND_URL_LOCAL = "http://localhost:5173"
 FRONTEND_URL_PROD = "https://k13a404.p.ssafy.io"
@@ -61,11 +59,11 @@ def login():
     사용자는 이 엔드포인트를 호출하여 SSAFY 인증 서버로 이동하고, 로그인 후 `redirect_uri`로 `authorization code`를 전달받습니다.
     """
     params = {
-        "client_id": SSAFY_CLIENT_ID,
-        "redirect_uri": SSAFY_REDIRECT_URI,
+        "client_id": settings.SSAFY_CLIENT_ID,
+        "redirect_uri": settings.SSAFY_REDIRECT_URI,
         "response_type": "code",
     }
-    url = f"{SSAFY_AUTH_URL}?{urlencode(params)}"
+    url = f"{settings.SSAFY_AUTH_URL}?{urlencode(params)}"
     return RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
 
 
@@ -100,12 +98,12 @@ async def callback(
     async with httpx.AsyncClient() as client:
         # code → token 교환
         token_res = await client.post(
-            SSAFY_TOKEN_URL,
+            settings.SSAFY_TOKEN_URL,
             data={
                 "grant_type": "authorization_code",
-                "client_id": SSAFY_CLIENT_ID,
-                "client_secret": SSAFY_CLIENT_SECRET,
-                "redirect_uri": SSAFY_REDIRECT_URI,
+                "client_id": settings.SSAFY_CLIENT_ID,
+                "client_secret": settings.SSAFY_CLIENT_SECRET,
+                "redirect_uri": settings.SSAFY_REDIRECT_URI,
                 "code": code,
             },
             headers={"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"},
@@ -128,7 +126,7 @@ async def callback(
 
         # userinfo 요청
         userinfo_res = await client.get(
-            SSAFY_USERINFO_URL,
+            settings.SSAFY_USERINFO_URL,
             headers={"Authorization": f"Bearer {access_token}"},
         )
 
@@ -155,10 +153,10 @@ async def callback(
             )
         
         # SSO Open API에 사용자 정보 요청
-        if not SSAFY_API_KEY:
+        if not settings.SSAFY_API_KEY:
             raise HTTPException(status_code=500, detail="API_KEY not configured")
 
-        sso_user_api_url = f"{SSAFY_USER_API_BASE}/{user_id}?apiKey={SSAFY_API_KEY}"
+        sso_user_api_url = f"{settings.SSAFY_USER_API_BASE}/{user_id}?apiKey={settings.SSAFY_API_KEY}"
         sso_user_res = await client.get(sso_user_api_url)
         
         if sso_user_res.status_code != 200:
@@ -204,7 +202,6 @@ async def callback(
             print(f"🎉 새 사용자 회원가입: {user_name}")
         
         # JWT 토큰 생성
-        settings = get_setting()
         access_token_expires = timedelta(hours=settings.JWT_ACCESS_TOKEN_EXPIRE_HOURS)
         access_token = create_access_token(
             data={"user_id": db_user.userId},

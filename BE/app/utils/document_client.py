@@ -7,13 +7,12 @@ from pathlib import Path
 
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_core.prompts import PromptTemplate
-from app.core.config import get_setting
+from app.core.config import settings
 
 # =====================================
 # ⚙️ 환경 설정
 # =====================================
 
-settings = get_setting()
 _document_classify_llm = None
 _technical_writing_llm = None
 

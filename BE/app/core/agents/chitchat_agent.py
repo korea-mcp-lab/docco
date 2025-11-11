@@ -2,12 +2,11 @@ import asyncio
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from langchain.chat_models.base import init_chat_model
 from langchain_openai import ChatOpenAI
-from app.core.config import get_setting
+from app.core.config import settings
 
 # ======================================
 # ⚙️ 설정 및 LLM 지연 초기화
 # ======================================
-settings = get_setting()
 
 _chitchat_llm = None
 

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
-
+from app.core.config import settings
 from alembic import context
 
 # app 모듈 import
@@ -37,9 +37,6 @@ target_metadata = Base.metadata
 
 def get_url():
     """데이터베이스 URL을 동적으로 가져옵니다."""
-    from app.core.config import get_setting
-    
-    settings = get_setting()
     # 비동기 엔진을 사용하므로 asyncmy 드라이버 사용
     return f"mysql+asyncmy://{settings.MYSQL_USER}:{settings.MYSQL_PASSWORD}@{settings.MYSQL_HOST}:{settings.MYSQL_PORT}/{settings.MYSQL_DATABASE}"
 

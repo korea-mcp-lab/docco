@@ -48,7 +48,7 @@ async def get_messages_by_chatroom(db: AsyncSession, chat_room_id: int) -> List[
     result = await db.execute(stmt)
     return result.scalars().all()
 
-async def create_user_message(db: AsyncSession, message_in: MessageCreate, chat_room_id: int, user_id: int) -> Message:
+async def create_message(db: AsyncSession, message_in: MessageCreate, chat_room_id: int, user_id: int) -> Message:
     db_msg = Message(
         chat_room_id=chat_room_id, 
         user_id=user_id, 
@@ -59,15 +59,3 @@ async def create_user_message(db: AsyncSession, message_in: MessageCreate, chat_
     await db.commit()
     await db.refresh(db_msg)
     return db_msg
-
-async def create_ai_message(db: AsyncSession, content: str, chat_room_id: int) -> Message:
-    ai_msg = Message(
-        chat_room_id=chat_room_id, 
-        role="ai", 
-        user_id=None,
-        content=content
-    )
-    db.add(ai_msg)
-    await db.commit()
-    await db.refresh(ai_msg)
-    return ai_msg

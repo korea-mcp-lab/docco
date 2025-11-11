@@ -1,8 +1,6 @@
 from redis.asyncio import Redis
 from redis.asyncio.connection import ConnectionPool
-from app.core.config import get_setting
-
-settings = get_setting()
+from app.core.config import settings
 
 # Redis 클라이언트 생성 (싱글톤 패턴)
 redis_client: Redis | None = None
