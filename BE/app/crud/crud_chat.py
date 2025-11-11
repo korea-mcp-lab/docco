@@ -59,7 +59,7 @@ async def create_message(db: AsyncSession, message_in: MessageCreate, chat_room_
         role=role
     )
 
-    db_chat_room.updated_at = datetime.now(timezone.utc) + timedelta(hours=9)
+    db_chat_room.updated_at = datetime.now(timezone.utc)
     db.add(db_chat_room)
     db.add(db_msg)
 
