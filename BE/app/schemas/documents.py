@@ -12,6 +12,7 @@ class DocumentRead(BaseModel):
     category: Optional[str] = None
     status: str
     team_id: Optional[int] = None
+    source_updated_at: Optional[datetime] = None  # 외부 소스에서의 마지막 업데이트 시간
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -23,6 +24,7 @@ class DocumentUpdate(BaseModel):
     title: Optional[str] = None
     content: Optional[str] = None
     category: Optional[DocumentCategory] = None
+    source_updated_at: Optional[datetime] = None  # 외부 소스에서의 마지막 업데이트 시간
 
     class Config:
         json_schema_extra = {
