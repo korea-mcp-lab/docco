@@ -1,6 +1,0 @@
-pymysql
-pinecone
-langchain
-langchain-text-splitters
-langchain-upstage
-python-dotenv
