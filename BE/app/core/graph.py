@@ -17,6 +17,7 @@ from pydantic import BaseModel
 import os
 from config import get_setting
 
+
 settings = get_setting()
 
 # OpenAI API 키를 환경변수로 설정 (create_agent가 환경변수를 찾음)
