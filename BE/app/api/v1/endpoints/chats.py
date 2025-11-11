@@ -142,7 +142,7 @@ async def _ai_agent_stream(prompt: str, chat_room_id: int):
         db = AsyncSessionFactory()
         input_messages = [HumanMessage(content=prompt)]
 
-        async for last_message in super_visor.stream(input_messages):            
+        async for last_message in super_visor.astream(input_messages):            
             sse_data = None
 
             if isinstance(last_message, AIMessage):
@@ -197,7 +197,7 @@ async def _ai_agent_stream(prompt: str, chat_room_id: int):
                     db=db,
                     message_in=ai_message_in,
                     chat_room_id=chat_room_id,
-                    user_id=None  # AI 메시지의 경우 user_id를 0으로 설정
+                    user_id=None  # AI 메시지의 경우 user_id를 None으로 설정
                 )
                 await db.commit()
                 print(f"[SSE Stream] Saved AI message to DB for chat_room {chat_room_id}")

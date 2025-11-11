@@ -87,7 +87,7 @@ class SuperVisor:
             """
         )
         
-    async def stream(self, messages: List[BaseMessage]):
+    async def astream(self, messages: List[BaseMessage]):
         """
         에이전트에 메시지를 전송하고 비동기 스트리밍 응답을 받습니다.
         
@@ -104,15 +104,15 @@ class SuperVisor:
             chunk['messages'][-1].pretty_print()
             yield chunk['messages'][-1] 
     
-    async def invoke(self, messages: List[BaseMessage]) -> Dict[str, Any]:
+    async def ainvoke(self, messages: List[BaseMessage]) -> Dict[str, Any]:
         """
-        에이전트에 메시지 리스트를 전송하고 최종 응답을 받습니다.
+        에이전트에 메시지를 전송하고 최종 응답을 받습니다.
         
         Args:
-            messages: [HumanMessage(...), AIMessage(...), ...] 형태의 대화 내역
+            content: 사용자 질문
             
         Returns:
-            에이전트의 최종 응답 딕셔너리
+            에이전트의 최종 응답
         """
         
         result = await self.agent.ainvoke({"messages": messages})
@@ -279,7 +279,7 @@ async def main():
             print("🔄 에이전트 실행 중...\n")
             
             # 스트리밍 방식으로 응답 출력
-            async for message in super_visor.stream([HumanMessage(content=user_input)]):
+            async for message in super_visor.astream([HumanMessage(content=user_input)]):
                 pass  # pretty_print()가 이미 함수 내부에서 실행됨
             
             print("\n" + "-" * 60 + "\n")
