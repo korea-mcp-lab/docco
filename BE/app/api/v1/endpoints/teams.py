@@ -357,12 +357,12 @@ async def leave_team(
     return {"data": {"message": "팀에서 탈퇴했습니다.", "team_id": team_id}}
 
 
-@router.post(
+@router.update(
     "/{team_id}/invite-url",
     response_model=SuccessResponse[TeamInviteUrl],
     tags=TAGS
 )
-async def create_team_invite_url(
+async def update_team_invite_url(
     team_id: int,
     request: Request,
     current_user = Depends(get_current_user),
