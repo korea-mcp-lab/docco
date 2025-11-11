@@ -8,13 +8,14 @@ from langchain_core.output_parsers import StrOutputParser
 from langgraph.prebuilt import create_react_agent
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
+from app.core.config import settings
 
 # from app.core.agents.supervisor_agent import supervisor_node
 # from app.core.agents.rag_agent import rag_agent_node
 # from app.core.agents.sync_agent import sync_agent_node
 # from app.core.agents.chitchat_agent import chitchat_agent_node
 # import os
-# from app.core.config import get_setting
+
 
 
 # settings = get_setting()
