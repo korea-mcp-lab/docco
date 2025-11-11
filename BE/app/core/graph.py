@@ -7,7 +7,7 @@ from app.core.agents.supervisor_agent import supervisor_node
 from app.core.agents.rag_agent import rag_agent_node
 from app.core.agents.sync_agent import sync_agent_node
 from app.core.agents.chitchat_agent import chitchat_agent_node
-from core.config import get_setting
+from app.core.config import get_setting
 
 
 settings = get_setting()
