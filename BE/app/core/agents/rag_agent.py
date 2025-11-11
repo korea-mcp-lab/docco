@@ -29,17 +29,23 @@ async def rag_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
     Pinecone 검색 + LLM 요약 기반 RAG 노드
     
     Args:
-        state: LangGraph state
+        state: LangGraph state (team_id 포함)
     
     Returns:
         업데이트된 state (answer, references 포함)
     """
     query = state["messages"][-1].content
+    team_id = state.get("team_id")
+    
+    if not team_id:
+        raise ValueError("❌ team_id가 state에 없습니다. supervisor에서 team_id를 전달해야 합니다.")
+    
     print(f"🔍 [RAG] 사용자 질문: {query}")
+    print(f"🏢 [RAG] Team ID: {team_id}")
     
     try:
         # 1️⃣ Pinecone 유사 문서 검색
-        search_results = await search_similar(query, top_k=5)
+        search_results = await search_similar(query, team_id=team_id, top_k=5)
         
         if not search_results or len(search_results.get("matches", [])) == 0:
             answer = "❌ 질문과 관련된 문서를 찾을 수 없습니다.\n노션에 관련 문서가 있다면 '동기화'를 먼저 실행해주세요."

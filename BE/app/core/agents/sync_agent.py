@@ -15,12 +15,19 @@ async def sync_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
     Notion 데이터를 동기화하는 에이전트 노드
     
     Args:
-        state: LangGraph state (messages, 기타 컨텍스트 포함)
+        state: LangGraph state (messages, 기타 컨텍스트 포함, team_id 포함)
     
     Returns:
         업데이트된 state (messages, synced_pages, failed_pages 등)
     """
     print("🚀 [SyncAgent] 노션 데이터 동기화 시작")
+    
+    # team_id 가져오기
+    team_id = state.get("team_id")
+    if not team_id:
+        raise ValueError("❌ team_id가 state에 없습니다. supervisor에서 team_id를 전달해야 합니다.")
+    
+    print(f"🏢 [SyncAgent] Team ID: {team_id}")
     
     # 응답 메시지 초기화 (수정됨)
     response_msg = "📊 동기화 결과:\n"
@@ -95,14 +102,14 @@ async def sync_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
                 doc_for_embedding = {
                     "page_id": page_id,
                     "title": title,
-                    "doc_type": doc_type,
-                    "summary": technical_content,
-                    "source": "notion",
-                    "last_edited_time": last_edited_time,
-                    "url": url
+                    "category": doc_type,
+                    "content": technical_content,
+                    "source_type": "notion",
+                    "source_updated_at": last_edited_time,
+                    "source_url": url,
                 }
                 
-                embed_result = await embed_and_store(doc_for_embedding)
+                embed_result = await embed_and_store(doc_for_embedding, team_id=team_id)
                 
                 if embed_result:
                     print(f"   🔢 Pinecone 저장 완료 ({embed_result['chunks']}개 청크)")
