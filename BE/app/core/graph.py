@@ -9,6 +9,7 @@ from app.core.agents.sync_agent import sync_agent_node
 from app.core.agents.chitchat_agent import chitchat_agent_node
 from app.core.config import get_setting
 
+
 settings = get_setting()
 
 class AgentState(TypedDict):
