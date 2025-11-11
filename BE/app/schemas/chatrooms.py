@@ -21,6 +21,7 @@ class MessageRead(BaseModel):
     id: int
     chat_room_id: int
     content: str
+    role: str
     created_at: datetime
 
     class Config:
