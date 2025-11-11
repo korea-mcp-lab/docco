@@ -19,8 +19,11 @@ class AgentState(TypedDict):
     next: str
     current_agent: str
     task_result: dict  # 에이전트 간 데이터 전달용
-    execution_log: list  # 실행된 에이전트와 도구 로그
+    execution_log: Annotated[list, operator.add]  # 🔥 operator.add 추가!
     original_request: str  # 원본 사용자 요청 저장
+    max_iterations: int  # 최대 반복 횟수
+    agent_execution_count: dict  # 각 에이전트의 실행 횟수 추적
+    required_sequence: list  # 필수 실행 시퀀스
 
 def create_agent(agent_name: str):
     """특정 에이전트 생성"""
@@ -56,9 +59,9 @@ def create_supervisor():
     7. 에이전트 간 협업을 통해 복합 작업 수행
     """
     
-    # Supervisor LLM (라우팅 전용)
+    # Supervisor LLM (라우팅 전용) - GPT-4o로 업그레이드
     supervisor_llm = ChatOpenAI(
-        model="gpt-4o-mini",
+        model="gpt-4o",  # 🔥 더 나은 판단을 위해 업그레이드
         temperature=0,
         api_key=os.getenv("OPENAI_API_KEY"),
         base_url=os.getenv("OPENAI_API_BASE")
@@ -75,87 +78,38 @@ def create_supervisor():
     
     logger.info(f"총 {len(agents)}개의 에이전트가 생성되었습니다: {list(agents.keys())}")
     
-    # Supervisor 시스템 프롬프트
-    supervisor_prompt = f"""당신은 Multi-Agent 시스템의 Supervisor입니다.
-사용자의 요청을 분석하여 적절한 에이전트에게 작업을 할당합니다.
+    # Supervisor 시스템 프롬프트 - 더 명확한 지침
+    supervisor_prompt = f"""You are a Multi-Agent Supervisor. Route user requests to the appropriate agent.
 
-**사용 가능한 에이전트:**
+**Available Agents:**
 
-1. **CommonAgent** (모델: gpt-4o-mini) ⭐ 최우선 고려
-   - 역할: 일상 대화 및 간단한 질문 응답
-   - 사용 시기: 도구 실행이 필요 없는 모든 경우
-   - 예시: "안녕하세요", "고마워", "잘 지내?", "날씨 어때?", "시스템 설명해줘"
-   - ⚠️ 중요: 작업 실행 요청이 아니면 CommonAgent를 사용하세요
+- **CommonAgent** (gpt-4o-mini): General conversation without tool execution
+- **FetchAgent** (gpt-4o): Data retrieval (Slack, Discord, Notion, GitHub, Jira, Mattermost)
+- **CreateAgent** (gpt-4o): Resource creation (Jira tickets, GitHub issues, Notion pages)
+- **SendAgent** (gpt-4o-mini): Message sending (Slack, Discord, Mattermost)
+- **AnalyzeAgent** (gpt-4o): Data analysis and summarization
 
-2. **FetchAgent** (모델: gpt-4o)
-   - 역할: 데이터 조회 및 검색
-   - 사용 시기: Slack, Discord, Notion, GitHub, Jira, Mattermost에서 정보를 가져올 때
-   - 예시: "Slack 메시지 가져오기", "Notion 페이지 검색", "GitHub 이슈 조회"
+**Task Execution Sequence (STRICTLY FOLLOW):**
 
-3. **CreateAgent** (모델: gpt-4o)
-   - 역할: 리소스 생성 및 업데이트
-   - 사용 시기: Jira 티켓, GitHub 이슈, Notion 페이지를 생성할 때
-   - 예시: "Jira 티켓 생성", "GitHub 이슈 만들기", "Notion 페이지 작성"
+For complex tasks like "Fetch Notion pages → Summarize → Send to Slack/Mattermost":
+1. **FetchAgent** → Retrieve data (execute ONCE, then move to next)
+2. **AnalyzeAgent** → Analyze/summarize (execute ONCE, then move to next)
+3. **SendAgent** → Send messages (execute ONCE for ALL platforms, then FINISH)
 
-4. **SendAgent** (모델: gpt-4o-mini)
-   - 역할: 메시지 전송
-   - 사용 시기: Slack, Discord, Mattermost에 메시지를 보낼 때
-   - 예시: "Slack에 메시지 전송", "Discord로 알림 보내기"
-   - ⚠️ 중요: "~로 전송", "~에 보내기" 등의 요청이 있으면 반드시 SendAgent 실행 필요
+**CRITICAL RULES:**
 
-5. **AnalyzeAgent** (모델: gpt-4o)
-   - 역할: 데이터 분석 및 요약
-   - 사용 시기: 수집된 정보를 분석하거나 요약할 때
-   - 예시: "메시지 요약", "데이터 분석", "인사이트 도출"
+1. **Each agent should execute ONLY ONCE per task** unless explicitly required
+2. **If SendAgent is asked to send to multiple platforms (e.g., Slack AND Mattermost), it MUST send to ALL in a SINGLE execution**
+3. **After each agent completes, immediately move to the NEXT agent in sequence**
+4. **FINISH when ALL steps in the sequence are complete**
 
-**라우팅 우선순위:**
+**FINISH Conditions:**
+- FetchAgent executed → data retrieved
+- AnalyzeAgent executed → data analyzed
+- SendAgent executed → messages sent to ALL requested platforms
+- ALL requested tasks completed
 
-1. 도구 실행이 필요 없는 경우 → **CommonAgent** (가장 우선)
-   - 인사, 감사, 잡담
-   - 시스템 설명 요청
-   - 단순 질문
-
-2. 도구 실행이 필요한 경우 → 적절한 전문 에이전트
-   - 조회: FetchAgent
-   - 생성: CreateAgent
-   - 전송: SendAgent
-   - 분석: AnalyzeAgent
-
-**복합 작업 라우팅 (필수 순서):**
-- "A를 조회하고 요약해서 B로 전송"
-  1. FetchAgent (데이터 조회) ✓
-  2. AnalyzeAgent (데이터 요약) ✓
-  3. SendAgent (B로 전송) ✓ ← 반드시 실행!
-  4. FINISH
-
-- "A를 조회하고 B 티켓 생성"
-  1. FetchAgent (데이터 조회) ✓
-  2. CreateAgent (티켓 생성) ✓
-  3. FINISH
-
-⚠️ **FINISH 반환 조건 (매우 중요):**
-사용자 요청을 단어별로 분석하여 모든 작업이 완료되었는지 확인:
-- "조회" → FetchAgent 실행 확인
-- "요약" → AnalyzeAgent 실행 확인
-- "전송" / "보내기" → SendAgent 실행 확인 ← 특히 중요!
-- "생성" / "만들기" → CreateAgent 실행 확인
-
-**판단 알고리즘:**
-1. 원본 요청에 "전송", "보내기", "보내줘" 포함?
-   - YES → SendAgent 실행 여부 확인
-     - SendAgent 미실행 → SendAgent 선택
-     - SendAgent 실행됨 → FINISH
-   - NO → 다른 작업 확인
-
-2. 원본 요청에 "요약", "정리" 포함?
-   - YES → AnalyzeAgent 실행 여부 확인
-     - AnalyzeAgent 미실행 → AnalyzeAgent 선택
-     - AnalyzeAgent 실행됨 → 다음 단계 확인
-
-**응답 형식:**
-다음 에이전트만 반환: CommonAgent, FetchAgent, CreateAgent, SendAgent, AnalyzeAgent, FINISH
-
-⚠️ 절대 규칙: 사용자가 "전송"을 요청했는데 SendAgent가 실행되지 않았다면 FINISH 금지!
+**Response Format:** Return ONLY the agent name: CommonAgent, FetchAgent, CreateAgent, SendAgent, AnalyzeAgent, or FINISH
 """
     
     def supervisor_node(state: AgentState) -> AgentState:
@@ -163,72 +117,134 @@ def create_supervisor():
         messages = state["messages"]
         execution_log = state.get("execution_log", [])
         original_request = state.get("original_request", "")
+        max_iterations = state.get("max_iterations", 10)
+        agent_execution_count = state.get("agent_execution_count", {})
         
         logger.info(f"\n{'='*80}")
         logger.info(f"[Supervisor] 라우팅 결정 중...")
         logger.info(f"[Supervisor] 원본 요청: {original_request[:100]}...")
         logger.info(f"[Supervisor] 현재 메시지 수: {len(messages)}")
-        logger.info(f"[Supervisor] 실행된 에이전트: {[log['agent'] for log in execution_log]}")
+        logger.info(f"[Supervisor] 실행 로그 전체: {[log['agent'] for log in execution_log]}")
+        logger.info(f"[Supervisor] 에이전트별 실행 횟수: {agent_execution_count}")
+        logger.info(f"[Supervisor] 총 반복 횟수: {len(execution_log)}/{max_iterations}")
         
-        # 실행된 에이전트 목록
-        executed_agents = [log['agent'] for log in execution_log]
+        # 🔥 최대 반복 횟수 체크 (무한 루프 방지)
+        if len(execution_log) >= max_iterations:
+            logger.warning(f"[Supervisor] ⚠️ 최대 반복 횟수({max_iterations}) 도달 → 강제 FINISH")
+            return {
+                "next": "FINISH",
+                "current_agent": "FINISH",
+                "messages": [AIMessage(content=f"[System] 최대 반복 횟수 도달. 작업을 종료합니다.")],
+                "execution_log": []
+            }
         
-        # 실행 로그 요약
-        execution_summary = "\n".join([
-            f"  ✓ {log['agent']}: {', '.join(log.get('tools', [])) if log.get('tools') else 'LLM only'}"
-            for log in execution_log
-        ])
+        # 🔥 실행된 에이전트 목록 (중복 제거)
+        executed_agents = list(set([log['agent'] for log in execution_log]))
         
-        # 필수 작업 체크
-        requirements = []
-        if any(keyword in original_request for keyword in ["조회", "가져오", "검색", "찾아"]):
-            requirements.append(("FetchAgent", "데이터 조회"))
-        if any(keyword in original_request for keyword in ["요약", "정리", "분석"]):
-            requirements.append(("AnalyzeAgent", "데이터 요약/분석"))
-        if any(keyword in original_request for keyword in ["전송", "보내", "send"]):
-            requirements.append(("SendAgent", "메시지 전송"))
-        if any(keyword in original_request for keyword in ["생성", "만들", "create"]):
-            requirements.append(("CreateAgent", "리소스 생성"))
+        logger.info(f"[Supervisor] 실행 완료된 에이전트 (중복 제거): {executed_agents}")
         
-        requirements_text = "\n".join([
-            f"  {'✓' if agent in executed_agents else '✗'} {agent}: {desc}"
-            for agent, desc in requirements
-        ])
+        # 🔥 작업 시퀀스 파싱 (개선된 로직)
+        required_sequence = []
         
-        # 마지막 AI 메시지 내용 확인
-        last_ai_messages = [msg for msg in messages[-3:] if isinstance(msg, AIMessage) and not msg.content.startswith("[Supervisor]")]
-        last_content = last_ai_messages[-1].content[:300] if last_ai_messages else ""
+        # 1. Fetch 필요 여부
+        fetch_keywords = ["조회", "가져오", "검색", "찾아", "확인", "노션", "슬랙", "디스코드", 
+                        "지라", "깃허브", "매터모스트", "이후", "이전", "최근", "작성된", "페이지"]
+        needs_fetch = any(kw in original_request for kw in fetch_keywords)
         
-        # 작업 컨텍스트 생성
-        context = f"""**원본 사용자 요청:**
-"{original_request}"
+        # 2. Analyze 필요 여부
+        analyze_keywords = ["요약", "정리", "분석"]
+        needs_analyze = any(kw in original_request for kw in analyze_keywords)
+        
+        # 3. Send 필요 여부
+        send_keywords = ["전송", "보내", "알려"]
+        needs_send = any(kw in original_request for kw in send_keywords)
+        
+        # 4. Create 필요 여부 (🔥 개선: Fetch와 독립적으로 판단)
+        create_keywords = ["생성", "만들", "티켓", "이슈", "작성"]
+        needs_create = any(kw in original_request for kw in create_keywords)
+        
+        # 🔥 특별 케이스: "지라 티켓 생성"은 반드시 CreateAgent 필요
+        if "지라" in original_request and "티켓" in original_request:
+            needs_create = True
+            logger.info("[Supervisor] 지라 티켓 생성 감지 → CreateAgent 필수")
+        
+        # 시퀀스 구성 (순서 중요!)
+        if needs_fetch:
+            required_sequence.append("FetchAgent")
+        if needs_analyze:
+            required_sequence.append("AnalyzeAgent")
+        if needs_send:
+            required_sequence.append("SendAgent")
+        if needs_create:
+            required_sequence.append("CreateAgent")
+        
+        logger.info(f"[Supervisor] 필수 실행 시퀀스: {required_sequence}")
+        logger.info(f"[Supervisor] 작업 감지 - Fetch:{needs_fetch}, Analyze:{needs_analyze}, Send:{needs_send}, Create:{needs_create}")
+        
+        # 🔥 모든 시퀀스 완료 체크
+        all_complete = all(agent in executed_agents for agent in required_sequence)
+        
+        if all_complete:
+            logger.info(f"[Supervisor] ✅ 모든 필수 작업 완료 → FINISH")
+            return {
+                "next": "FINISH",
+                "current_agent": "FINISH",
+                "messages": [AIMessage(content=f"[Supervisor] 모든 작업 완료 → FINISH")],
+                "execution_log": []
+            }
+        
+        # 🔥 시퀀스 기반 다음 에이전트 결정
+        next_in_sequence = None
+        for agent in required_sequence:
+            if agent not in executed_agents:
+                next_in_sequence = agent
+                break
+        
+        # 🔥 각 에이전트당 최대 2회 실행 제한
+        MAX_AGENT_EXECUTIONS = 2
+        if next_in_sequence and agent_execution_count.get(next_in_sequence, 0) >= MAX_AGENT_EXECUTIONS:
+            logger.warning(f"[Supervisor] ⚠️ {next_in_sequence} 최대 실행 횟수({MAX_AGENT_EXECUTIONS}) 초과")
+            logger.warning(f"[Supervisor] {next_in_sequence}를 완료된 것으로 간주하고 다음 단계로 이동")
+            
+            # 시퀀스에서 다음 에이전트 찾기
+            current_index = required_sequence.index(next_in_sequence)
+            if current_index + 1 < len(required_sequence):
+                # 다음 에이전트로 강제 이동
+                next_in_sequence = required_sequence[current_index + 1]
+                logger.info(f"[Supervisor] 다음 에이전트로 강제 이동: {next_in_sequence}")
+            else:
+                logger.info(f"[Supervisor] 시퀀스 종료 → FINISH")
+                return {
+                    "next": "FINISH",
+                    "current_agent": "FINISH",
+                    "messages": [AIMessage(content=f"[Supervisor] 시퀀스 완료 → FINISH")],
+                    "execution_log": []
+                }
+        
+        # 🔥 명확한 컨텍스트 제공
+        completed_agents = [a for a in required_sequence if a in executed_agents]
+        pending_agents = [a for a in required_sequence if a not in executed_agents]
+        
+        logger.info(f"[Supervisor] 완료: {completed_agents}, 미완료: {pending_agents}")
+        
+        # 마지막 결과 요약
+        last_ai = [msg for msg in messages[-2:] if isinstance(msg, AIMessage) and not msg.content.startswith("[Supervisor]")]
+        last_result = last_ai[-1].content[:200] if last_ai else "None"
+        
+        context = f"""**Original Request:** "{original_request}"
 
-**필수 작업 체크리스트:**
-{requirements_text if requirements_text else "(단순 대화 또는 질문)"}
+**Task Sequence:** {' → '.join(required_sequence)}
 
-**실행 완료된 에이전트:**
-{execution_summary if execution_summary else "(아직 없음)"}
+**Completed:** {completed_agents}
+**Pending:** {pending_agents}
 
-**최근 작업 결과:**
-{last_content if last_content else "(없음)"}
+**Agent Execution Count:** {agent_execution_count}
 
-**다음 작업 결정:**
+**Last Result:** {last_result}
 
-1. 필수 작업 중 미완료된 작업이 있는가?
-   - YES → 해당 에이전트 선택
-   - NO → FINISH
+**Next Agent in Sequence:** {next_in_sequence if next_in_sequence else 'FINISH'}
 
-2. 특별히 "전송", "보내기" 요청이 있었는가?
-   - YES → SendAgent 실행됨? 
-     - NO → SendAgent 선택 (가장 중요!)
-     - YES → FINISH
-   - NO → 다른 작업 확인
-
-⚠️ 중요: 원본 요청에 "디스코드로 전송", "슬랙에 보내기" 등이 있다면
-SendAgent가 실행될 때까지 FINISH 금지!
-
-다음 에이전트를 선택하세요:
-"""
+⚠️ **You MUST select: {next_in_sequence if next_in_sequence else 'FINISH'}**"""
         
         routing_messages = [
             SystemMessage(content=supervisor_prompt),
@@ -238,24 +254,39 @@ SendAgent가 실행될 때까지 FINISH 금지!
         response = supervisor_llm.invoke(routing_messages)
         next_agent = response.content.strip()
         
-        logger.info(f"[Supervisor] 선택된 다음 에이전트: {next_agent}")
+        logger.info(f"[Supervisor] LLM 선택: {next_agent}")
         
-        # 추가 검증: 전송 요청이 있는데 SendAgent가 실행 안 됐으면 강제 실행
-        if any(keyword in original_request for keyword in ["전송", "보내", "send"]) and "SendAgent" not in executed_agents:
-            if next_agent == "FINISH":
-                logger.warning(f"[Supervisor] 전송 요청이 있으나 SendAgent 미실행! FINISH → SendAgent로 변경")
-                next_agent = "SendAgent"
+        # 🔥 강제 시퀀스 적용
+        if next_in_sequence and next_agent != next_in_sequence and next_agent != "FINISH":
+            logger.warning(f"[Supervisor] ⚠️ LLM 선택 무시, 시퀀스 우선: {next_agent} → {next_in_sequence}")
+            next_agent = next_in_sequence
+        
+        # FINISH 검증
+        if next_agent == "FINISH" and pending_agents:
+            logger.warning(f"[Supervisor] ⚠️ 미완료 작업 존재! FINISH 무효화 → {pending_agents[0]}")
+            next_agent = pending_agents[0]
         
         # 유효성 검사
         valid_agents = list(agents.keys()) + ["FINISH"]
         if next_agent not in valid_agents:
-            logger.warning(f"[Supervisor] 잘못된 에이전트: {next_agent}, CommonAgent로 기본 설정")
-            next_agent = "CommonAgent"
+            logger.warning(f"[Supervisor] 잘못된 에이전트: {next_agent}, 시퀀스 첫 에이전트로 설정")
+            next_agent = required_sequence[0] if required_sequence else "CommonAgent"
+        
+        logger.info(f"[Supervisor] 최종 선택: {next_agent}")
+        
+        # 에이전트 실행 횟수 업데이트
+        new_count = agent_execution_count.copy()
+        if next_agent != "FINISH":
+            new_count[next_agent] = new_count.get(next_agent, 0) + 1
+            logger.info(f"[Supervisor] {next_agent} 실행 횟수 증가: {new_count[next_agent]}")
         
         return {
             "next": next_agent,
             "current_agent": next_agent,
-            "messages": [AIMessage(content=f"[Supervisor] 다음 에이전트: {next_agent}")]
+            "messages": [AIMessage(content=f"[Supervisor] 다음 에이전트: {next_agent} (실행 {new_count.get(next_agent, 0)}회차)")],
+            "agent_execution_count": new_count,
+            "required_sequence": required_sequence,
+            "execution_log": []  # 빈 리스트 반환 (에이전트에서 추가됨)
         }
     
     def create_agent_node(agent_name: str):
@@ -266,12 +297,181 @@ SendAgent가 실행될 때까지 FINISH 금지!
             tools = agent_tools[agent_name]
             execution_log = state.get("execution_log", [])
             task_result = state.get("task_result", {})
+            original_request = state.get("original_request", "")
             
             logger.info(f"\n{'='*80}")
             logger.info(f"[{agent_name}] 작업 시작")
             logger.info(f"[{agent_name}] 모델: {get_agent_config(agent_name)['model']}")
             logger.info(f"[{agent_name}] 사용 가능한 도구: {len(tools)}개")
-            logger.info(f"[{agent_name}] 이전 작업 결과 키: {list(task_result.keys())}")
+            logger.info(f"[{agent_name}] 현재까지 실행 로그: {[log['agent'] for log in execution_log]}")
+            
+            # 🔥 SendAgent 특별 처리: 복수 플랫폼 전송 명시 + 기본 채널 지정
+            multi_platform_instruction = ""
+            if agent_name == "SendAgent":
+                platforms = []
+                if "슬랙" in original_request or "slack" in original_request.lower():
+                    platforms.append("Slack")
+                if "매터모스트" in original_request or "mattermost" in original_request.lower():
+                    platforms.append("Mattermost")
+                if "디스코드" in original_request or "discord" in original_request.lower():
+                    platforms.append("Discord")
+                
+                logger.info(f"[{agent_name}] 플랫폼 감지 결과: {platforms}")
+                
+                if len(platforms) >= 1:
+                    logger.info(f"[{agent_name}] 🔥 전송 대상 플랫폼: {platforms}")
+                    
+                    # 기본 채널 지침 추가
+                    multi_platform_instruction = f"\n\n⚠️ **MESSAGE SENDING INSTRUCTIONS:**\n\n"
+                    
+                    if len(platforms) >= 2:
+                        multi_platform_instruction += f"**🚨 CRITICAL: You MUST send the message to ALL {len(platforms)} platforms in THIS execution:**\n"
+                        for i, p in enumerate(platforms, 1):
+                            multi_platform_instruction += f"{i}. {p}\n"
+                        multi_platform_instruction += f"\n**Use multiple tool calls (one for EACH platform). ALL {len(platforms)} platforms must be completed NOW.**\n\n"
+                    
+                    multi_platform_instruction += "**Channel Selection Rules:**\n\n"
+                    
+                    if "Slack" in platforms:
+                        multi_platform_instruction += """- **Slack:**
+  * If channel explicitly mentioned → use `slack_send_message(channel_id="채널이름", message="...")`
+  * If NO channel specified → use `slack_send_message(channel_id="", message="...")` ← EMPTY STRING
+  * Tool auto-searches: "회의" → "전체" → "general"
+
+"""
+                    
+                    if "Mattermost" in platforms:
+                        multi_platform_instruction += """- **Mattermost:**
+  * If channel explicitly mentioned → use `mattermost_send_message(channel_id="채널이름", message="...")`
+  * If NO channel specified → use `mattermost_send_message(channel_id="", message="...")` ← EMPTY STRING
+  * Tool auto-searches: "회의" → "전체" → "town-square" → "off-topic" → "general"
+
+"""
+                    
+                    if "Discord" in platforms:
+                        multi_platform_instruction += """- **Discord:**
+  * Use `discord_send_webhook(message="...")`
+  * Webhook URL is pre-configured (no channel selection needed)
+
+"""
+                    
+                    multi_platform_instruction += f"""**MANDATORY ACTION:**
+You MUST call ALL {len(platforms)} tools in THIS execution:
+"""
+                    for p in platforms:
+                        if p == "Slack":
+                            multi_platform_instruction += '- `slack_send_message(channel_id="", message="...")`\n'
+                        elif p == "Mattermost":
+                            multi_platform_instruction += '- `mattermost_send_message(channel_id="", message="...")`\n'
+                        elif p == "Discord":
+                            multi_platform_instruction += '- `discord_send_webhook(message="...")`\n'
+                    
+                    multi_platform_instruction += "\n⛔ DO NOT finish this execution until ALL platforms have been sent!\n"
+            
+            # 🔥 CreateAgent 특별 처리: Jira 티켓 생성 명시
+            create_instruction = ""
+            if agent_name == "CreateAgent":
+                if "지라" in original_request or "jira" in original_request.lower():
+                    logger.info(f"[{agent_name}] 🔥 Jira 티켓 생성 작업 감지")
+                    
+                    # 🔥 환경변수에서 실제 프로젝트 키 가져오기
+                    jira_project_key = os.getenv("JIRA_PROJ_NAME", "PROJ")
+                    jira_server = os.getenv("JIRA_SERVER", "")
+                    
+                    logger.info(f"[{agent_name}] Jira 설정 - 서버: {jira_server}, 프로젝트: {jira_project_key}")
+                    
+                    create_instruction = f"\n\n⚠️ **JIRA TICKET CREATION INSTRUCTIONS:**\n\n"
+                    create_instruction += f"""**Task:** Create Jira tickets for **actionable development tasks** based on analyzed Notion pages.
+
+**CRITICAL - Use Correct Project Key:**
+- Project key: **"{jira_project_key}"**
+- Server: {jira_server}
+
+**🎯 Ticket Creation Strategy:**
+
+1. **Break Down Into Development Tasks**
+   - Analyze the content and identify **specific, actionable development tasks**
+   - Each ticket should represent ONE clear task that can be assigned to a developer
+   - Avoid creating vague summary tickets
+
+2. **Task Identification Examples:**
+   - "멀티 에이전트 시스템 전환" → Break into:
+     * Task 1: "멀티 에이전트 아키텍처 설계 및 구조 정의"
+     * Task 2: "Supervisor 에이전트 구현"
+     * Task 3: "에이전트 간 통신 프로토콜 구현"
+     * Task 4: "기존 싱글 에이전트 코드 마이그레이션"
+   
+   - "FastAPI 병합" → Break into:
+     * Task 1: "FastAPI 라우터 구조 설계"
+     * Task 2: "에이전트 시스템 API 엔드포인트 구현"
+     * Task 3: "환경변수 통합 및 설정 파일 구성"
+   
+   - "문서 분류 시스템" → Break into:
+     * Task 1: "문서 분류 알고리즘 구현"
+     * Task 2: "분류 기준 DB 스키마 설계"
+     * Task 3: "문서 자동 분류 API 개발"
+
+3. **Ticket Format (Per Task):**
+    ```
+    Summary: [구체적인 기술 작업] (예: "Supervisor 에이전트 라우팅 로직 구현")
+    
+    Description:
+    ## 목표
+    - 이 작업의 구체적인 목표
+    
+    ## 작업 내용
+    - [ ] 세부 작업 1
+    - [ ] 세부 작업 2
+    - [ ] 세부 작업 3
+    
+    ## 기술 스택
+    - 사용할 기술/라이브러리
+    
+    ## 참고사항
+    - 관련 문서 링크
+    - 의존성 정보
+    
+    ## 완료 조건 (Definition of Done)
+    - 구체적인 완료 기준
+```
+
+4. **Multiple Tickets Creation:**
+    - If you identify **2 or more distinct development tasks**, create **MULTIPLE tickets**
+    - Call `jira_create_issue()` multiple times (once for each task)
+    - **Maximum 5 tickets** per execution (prioritize most important tasks)
+
+**Mandatory Actions:**
+
+**Step 1:** Analyze the content and extract development tasks
+**Step 2:** For EACH identified task, call:
+```python
+jira_create_issue(
+    project_key="{jira_project_key}",
+    summary="[구체적인 기술 작업 제목]",
+    description="## 목표\\n...\\n## 작업 내용\\n- [ ] ...\\n## 완료 조건\\n...",
+    issue_type="Task"
+)
+```
+
+**Example - Multiple Tickets:**
+If analysis shows "멀티 에이전트 전환" + "API 통합" tasks:
+1. Call jira_create_issue(summary="Supervisor 에이전트 라우팅 로직 구현", ...)
+2. Call jira_create_issue(summary="에이전트 간 메시지 프로토콜 정의 및 구현", ...)
+3. Call jira_create_issue(summary="FastAPI 라우터 구조 설계 및 구현", ...)
+
+⛔ **DO NOT:**
+- Create vague summary tickets like "최근 회의록 정리"
+- Create tickets without specific technical tasks
+- Put multiple unrelated tasks in one ticket
+
+✅ **DO:**
+- Create specific, actionable development tasks
+- Use technical language in summary
+- Include clear completion criteria
+- Create multiple tickets if multiple tasks exist
+
+⚠️ You MUST create at least ONE concrete development task ticket before finishing!
+"""
             
             # 실행 로그 초기화
             current_log = {
@@ -280,31 +480,60 @@ SendAgent가 실행될 때까지 FINISH 금지!
                 "model": get_agent_config(agent_name)["model"]
             }
             
-            # 메시지 정제: tool_calls가 있는데 응답이 없는 메시지 제거
+            # 🔥 개선된 메시지 정제 로직
             cleaned_messages = []
-            
-            for i, msg in enumerate(messages):
+            i = 0
+            while i < len(messages):
+                msg = messages[i]
+                
                 # AIMessage with tool_calls인 경우
                 if isinstance(msg, AIMessage) and hasattr(msg, 'tool_calls') and msg.tool_calls:
-                    # 다음 메시지가 ToolMessage인지 확인
-                    if i + 1 < len(messages) and isinstance(messages[i + 1], ToolMessage):
+                    # 다음 메시지들에서 대응하는 ToolMessage 찾기
+                    tool_call_ids = {tc.get('id') for tc in msg.tool_calls if tc.get('id')}
+                    found_tool_messages = []
+                    j = i + 1
+                    
+                    # 연속된 ToolMessage 수집
+                    while j < len(messages) and isinstance(messages[j], ToolMessage):
+                        if messages[j].tool_call_id in tool_call_ids:
+                            found_tool_messages.append(messages[j])
+                            tool_call_ids.discard(messages[j].tool_call_id)
+                        j += 1
+                    
+                    # 모든 tool_calls에 대응하는 ToolMessage가 있는 경우만 유지
+                    if not tool_call_ids:  # 모든 tool_call_id가 매칭됨
                         cleaned_messages.append(msg)
+                        cleaned_messages.extend(found_tool_messages)
+                        i = j
+                        continue
                     else:
-                        # tool_calls가 있지만 응답이 없으면, tool_calls 제거한 버전으로 변환
+                        # 일부 tool_calls에 대한 응답이 없음 → content만 추출
                         if msg.content:
-                            logger.warning(f"[{agent_name}] tool_calls 없는 응답으로 변환: {msg.content[:50] if msg.content else '(empty)'}...")
+                            logger.warning(f"[{agent_name}] 불완전한 tool_calls → content만 추출: {msg.content[:50]}...")
                             cleaned_messages.append(AIMessage(content=msg.content))
                         else:
-                            logger.warning(f"[{agent_name}] content 없는 tool_calls 메시지 건너뜀")
+                            logger.warning(f"[{agent_name}] content 없는 불완전한 tool_calls 메시지 제거")
+                        i = j
+                        continue
+                
+                # 고아 ToolMessage (이전에 tool_calls가 없는 경우)
                 elif isinstance(msg, ToolMessage):
-                    # 이전 메시지에 tool_calls가 있었다면 추가
-                    if cleaned_messages and isinstance(cleaned_messages[-1], AIMessage) and hasattr(cleaned_messages[-1], 'tool_calls') and cleaned_messages[-1].tool_calls:
-                        cleaned_messages.append(msg)
+                    # 이전 메시지가 tool_calls를 가진 AIMessage인지 확인
+                    if cleaned_messages and isinstance(cleaned_messages[-1], AIMessage) and \
+                       hasattr(cleaned_messages[-1], 'tool_calls') and cleaned_messages[-1].tool_calls:
+                        # 이미 처리됨 (위의 로직에서)
+                        pass
                     else:
-                        # 고아 ToolMessage는 제거
-                        logger.warning(f"[{agent_name}] 고아 ToolMessage 제거")
+                        logger.warning(f"[{agent_name}] 고아 ToolMessage 제거 (tool_call_id: {msg.tool_call_id})")
+                    i += 1
+                    continue
+                
+                # 일반 메시지 (HumanMessage, SystemMessage, AIMessage without tool_calls)
                 else:
                     cleaned_messages.append(msg)
+                    i += 1
+            
+            logger.info(f"[{agent_name}] 메시지 정제 완료: {len(messages)} → {len(cleaned_messages)}")
             
             # 이전 에이전트의 작업 결과를 컨텍스트로 추가
             context_from_previous = ""
@@ -320,6 +549,12 @@ SendAgent가 실행될 때까지 FINISH 금지!
             # 에이전트 시스템 프롬프트에 컨텍스트 추가
             base_description = get_agent_config(agent_name)["description"]
             enhanced_description = base_description
+            
+            if multi_platform_instruction:
+                enhanced_description += multi_platform_instruction
+            
+            if create_instruction:
+                enhanced_description += create_instruction
             
             if context_from_previous:
                 enhanced_description += context_from_previous
@@ -343,6 +578,7 @@ SendAgent가 실행될 때까지 FINISH 금지!
                                 filtered_messages.append(AIMessage(content=msg.content))
                         else:
                             filtered_messages.append(msg)
+                    # ToolMessage는 완전히 제외
                 
                 logger.info(f"[{agent_name}] 필터링된 메시지 수: {len(filtered_messages)} (원본: {len(agent_messages)})")
                 response = agent_llm.invoke(filtered_messages)
@@ -371,6 +607,13 @@ SendAgent가 실행될 때까지 FINISH 금지!
                 tool_names = [tc['name'] for tc in response.tool_calls]
                 logger.info(f"[{agent_name}] 도구 호출 ({len(response.tool_calls)}개): {tool_names}")
                 
+                # 🔥 도구 호출 파라미터 상세 로깅
+                for idx, tc in enumerate(response.tool_calls, 1):
+                    tool_name = tc.get('name', 'Unknown')
+                    tool_args = tc.get('args', {})
+                    logger.info(f"[{agent_name}] Tool {idx}/{len(response.tool_calls)}: {tool_name}")
+                    logger.info(f"[{agent_name}]   - Arguments: {tool_args}")
+                
                 # 실행 로그에 도구 추가
                 current_log["tools"] = tool_names
                 
@@ -385,6 +628,33 @@ SendAgent가 실행될 때까지 FINISH 금지!
                 tool_messages = tool_result.get("messages", [])
                 logger.info(f"[{agent_name}] Tool 실행 완료, 결과 메시지 수: {len(tool_messages)}")
                 
+                # 🔥 각 ToolMessage 내용 상세 로깅 및 에러 감지
+                has_error = False
+                for idx, tool_msg in enumerate(tool_messages, 1):
+                    if isinstance(tool_msg, ToolMessage):
+                        content = tool_msg.content
+                        # 내용이 너무 길면 잘라서 표시
+                        content_preview = content[:1000] if len(content) > 1000 else content
+                        
+                        logger.info(f"[{agent_name}] ═══ ToolMessage {idx}/{len(tool_messages)} ═══")
+                        logger.info(f"[{agent_name}] Tool Call ID: {tool_msg.tool_call_id}")
+                        logger.info(f"[{agent_name}] Content ({len(content)} chars):\n{content_preview}")
+                        
+                        if len(content) > 1000:
+                            logger.info(f"[{agent_name}] ... (내용 생략, 총 {len(content)} chars)")
+                        
+                        # 🔥 에러 패턴 감지 (더 넓은 범위)
+                        error_indicators = ["❌", "error", "fail", "실패", "오류", "exception", "invalid", "not found", "없습니다"]
+                        content_lower = content.lower()
+                        
+                        if any(indicator in content_lower for indicator in error_indicators):
+                            has_error = True
+                            logger.error(f"[{agent_name}] 🚨 Tool 실행 에러 감지!")
+                            logger.error(f"[{agent_name}] 에러 내용: {content}")
+                
+                if has_error:
+                    logger.error(f"[{agent_name}] ⚠️ Tool 실행 중 에러가 발생했습니다. 위 로그를 확인하세요.")
+                
                 # Tool 실행 결과를 포함한 전체 메시지 구성
                 all_messages = agent_messages + [response] + tool_messages
                 
@@ -392,6 +662,7 @@ SendAgent가 실행될 때까지 FINISH 금지!
                 final_response = agent_llm.invoke(all_messages)
                 
                 logger.info(f"[{agent_name}] 작업 완료")
+                logger.info(f"[{agent_name}] 최종 응답 미리보기: {final_response.content[:200]}...")
                 
                 # 실행 로그 업데이트
                 execution_log.append(current_log)
@@ -501,7 +772,10 @@ async def run_supervisor(query: str):
         "current_agent": "",
         "task_result": {},
         "execution_log": [],
-        "original_request": query  # 원본 요청 저장
+        "original_request": query,
+        "max_iterations": 10,  # 🔥 10으로 감소
+        "agent_execution_count": {},  # 🔥 에이전트별 실행 횟수
+        "required_sequence": []  # 🔥 필수 시퀀스
     }
     
     # 그래프 실행
