@@ -178,6 +178,34 @@ For complex tasks like "Fetch Notion pages → Summarize → Send to Slack/Matte
         if needs_create:
             required_sequence.append("CreateAgent")
         
+        # 🔥 시퀀스가 비어있으면 일상 대화 → CommonAgent 실행
+        if not required_sequence:
+            logger.info(f"[Supervisor] 특수 작업 없음 → 일상 대화로 판단")
+            
+            # CommonAgent가 이미 실행되었으면 FINISH
+            if "CommonAgent" in executed_agents:
+                logger.info(f"[Supervisor] CommonAgent 실행 완료 → FINISH")
+                return {
+                    "next": "FINISH",
+                    "current_agent": "FINISH",
+                    "messages": [AIMessage(content=f"[Supervisor] 대화 완료 → FINISH")],
+                    "execution_log": []
+                }
+            
+            # CommonAgent 실행
+            logger.info(f"[Supervisor] CommonAgent로 라우팅")
+            new_count = agent_execution_count.copy()
+            new_count["CommonAgent"] = new_count.get("CommonAgent", 0) + 1
+            
+            return {
+                "next": "CommonAgent",
+                "current_agent": "CommonAgent",
+                "messages": [AIMessage(content=f"[Supervisor] 다음 에이전트: CommonAgent (실행 {new_count['CommonAgent']}회차)")],
+                "agent_execution_count": new_count,
+                "required_sequence": ["CommonAgent"],  # 🔥 CommonAgent를 시퀀스에 추가
+                "execution_log": []
+            }
+        
         logger.info(f"[Supervisor] 필수 실행 시퀀스: {required_sequence}")
         logger.info(f"[Supervisor] 작업 감지 - Fetch:{needs_fetch}, Analyze:{needs_analyze}, Send:{needs_send}, Create:{needs_create}")
         
