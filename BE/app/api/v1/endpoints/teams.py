@@ -357,7 +357,7 @@ async def leave_team(
     return {"data": {"message": "팀에서 탈퇴했습니다.", "team_id": team_id}}
 
 
-@router.update(
+@router.patch(
     "/{team_id}/invite-url",
     response_model=SuccessResponse[TeamInviteUrl],
     tags=TAGS
