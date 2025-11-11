@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
 
 
     print("[STARTUP] Pinecone 인덱스 설정 중...")
-    await embeddings_pinecone.setup_pinecone_index(0)
+    await embeddings_pinecone.setup_pinecone_index()
     print("[STARTUP] Pinecone 인덱스 준비 완료.")
 
     # DB 테이블 생성
