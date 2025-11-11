@@ -11,11 +11,10 @@ from app.db.session import db_engine
 from app.db.base import Base        
 from app.core import error_handlers
 
-from app.core.config import get_setting
+from app.core.config import settings
 import asyncio
 
 
-settings = get_setting()
 tunnel = None
 
 @asynccontextmanager
@@ -42,7 +41,7 @@ async def lifespan(app: FastAPI):
 
 
     print("[STARTUP] Pinecone 인덱스 설정 중...")
-    await embeddings_pinecone.setup_pinecone_index()
+    await embeddings_pinecone.setup_pinecone_index(0)
     print("[STARTUP] Pinecone 인덱스 준비 완료.")
 
     # DB 테이블 생성

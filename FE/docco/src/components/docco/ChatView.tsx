@@ -3,16 +3,22 @@ import { useState, useRef, useEffect } from 'react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import { getTypeIcon, getTypeName } from '../../utils/documentUtils';
+import { getChatMessages, sendChatMessage, createChatRoom, type ChatMessage } from '../../api/chats';
+import { formatTimeAgo } from '../../utils/dateFormat';
+import { useParams, useNavigate } from 'react-router-dom';
+import NewChatModal from './NewChatModal';
 
 interface ChatViewProps {
   selectedChatId: string | null;
+  onNewChatCreated?: () => void;
 }
 
 interface Message {
   id: string;
-  type: 'user' | 'assistant';
+  chat_room_id: number;
+  role: 'user' | 'ai';
   content: string;
-  timestamp: string;
+  created_at: string;
   sources?: Array<{
     title: string;
     type: string;
@@ -20,11 +26,15 @@ interface Message {
   }>;
 }
 
-export default function ChatView({ selectedChatId }: ChatViewProps) {
+export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [creatingChat, setCreatingChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { teamId } = useParams();
+  const navigate = useNavigate();
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -44,99 +54,65 @@ export default function ChatView({ selectedChatId }: ChatViewProps) {
     }
   }, [selectedChatId]);
 
-  const loadChatMessages = (chatId: string) => {
-    // 시뮬레이션된 채팅 기록
-    const chatHistory: Record<string, Message[]> = {
-      '1': [
-        {
-          id: '1',
-          type: 'user',
-          content: 'React 컴포넌트에서 상태 관리는 어떻게 하는 것이 좋을까요?',
-          timestamp: '2시간 전'
-        },
-        {
-          id: '2',
-          type: 'assistant',
-          content: 'React에서 상태 관리는 컴포넌트의 복잡도와 상태의 범위에 따라 다양한 방법을 사용할 수 있습니다.\n\n1. **로컬 상태**: useState, useReducer 사용\n2. **전역 상태**: Context API, Redux, Zustand 등 사용\n3. **서버 상태**: React Query, SWR 등 사용\n\n관련 문서에서 더 자세한 내용을 확인하실 수 있습니다.',
-          timestamp: '2시간 전',
-          sources: [
-            {
-              title: 'React 상태 관리 가이드',
-              type: 'technical',
-              url: '/documents/react-state-management'
-            },
-            {
-              title: 'Context API vs Redux 비교',
-              type: 'technical',
-              url: '/documents/context-vs-redux'
-            }
-          ]
-        }
-      ],
-      '2': [
-        {
-          id: '3',
-          type: 'user',
-          content: 'API 설계할 때 RESTful 원칙을 어떻게 적용해야 하나요?',
-          timestamp: '1일 전'
-        },
-        {
-          id: '4',
-          type: 'assistant',
-          content: 'RESTful API 설계 시 다음 원칙들을 따르는 것이 좋습니다:\n\n1. **자원 중심 설계**: URL은 자원을 나타내야 합니다\n2. **HTTP 메서드 활용**: GET, POST, PUT, DELETE 적절히 사용\n3. **상태 없음**: 각 요청은 독립적이어야 합니다\n4. **계층화**: 클라이언트는 서버의 내부 구조를 알 필요 없음\n\n프로젝트의 API 설계 문서에서 구체적인 예시를 확인하실 수 있습니다.',
-          timestamp: '1일 전',
-          sources: [
-            {
-              title: 'API 설계 문서 v2.0',
-              type: 'technical',
-              url: '/documents/api-design-v2'
-            }
-          ]
-        }
-      ]
-    };
-
-    setMessages(chatHistory[chatId] || []);
+  const loadChatMessages = async (chatId: string) => {
+    setIsLoading(true);
+    try {
+      // API에서 실제 채팅 메시지 가져오기
+      const chatMessages = await getChatMessages(Number(chatId));
+      
+      // API 응답을 Message 타입으로 변환
+      const formattedMessages: Message[] = chatMessages.map((msg: ChatMessage) => ({
+        id: msg.id.toString(),
+        chat_room_id: msg.chat_room_id,
+        role: msg.role === 'user' ? 'user' : 'ai',
+        content: msg.content,
+        created_at: msg.created_at,
+        // sources는 AI 응답에서 파싱 가능하면 추가 (현재는 제외)
+      }));
+      
+      setMessages(formattedMessages);
+    } catch (error) {
+      console.error('채팅 메시지 로드 실패:', error);
+      setMessages([]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSendMessage = async () => {
-    if (!inputValue.trim() || isLoading) return;
 
+
+  const handleSendMessage = async () => {
+    if (!inputValue.trim() || isLoading || !selectedChatId) return;
+
+    const messageContent = inputValue;
     const userMessage: Message = {
       id: Date.now().toString(),
-      type: 'user',
-      content: inputValue,
-      timestamp: '방금 전'
+      chat_room_id: Number(selectedChatId),
+      role: 'user',
+      content: messageContent,
+      created_at: new Date().toISOString()
     };
 
+    // UI에 사용자 메시지 즉시 표시
     setMessages(prev => [...prev, userMessage]);
     setInputValue('');
     setIsLoading(true);
 
-    // 시뮬레이션된 AI 응답
-    setTimeout(() => {
-      const assistantMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        type: 'assistant',
-        content: `"${inputValue}"에 대한 답변입니다.\n\n관련 문서를 검색한 결과, 다음과 같은 정보를 찾았습니다. 프로젝트 문서에서 더 자세한 내용을 확인하실 수 있습니다.\n\n구체적인 구현 방법이나 추가 질문이 있으시면 언제든 말씀해 주세요.`,
-        timestamp: '방금 전',
-        sources: [
-          {
-            title: '관련 기술 문서',
-            type: 'technical',
-            url: '/documents/related-tech-doc'
-          },
-          {
-            title: '프로젝트 회의록',
-            type: 'meeting',
-            url: '/documents/project-meeting'
-          }
-        ]
-      };
-
-      setMessages(prev => [...prev, assistantMessage]);
+    try {
+      // API로 메시지 전송
+      const response = await sendChatMessage(Number(selectedChatId), messageContent);
+      
+      // 응답이 오면 메시지 목록 새로고침 (stream_url을 통해 실시간 업데이트할 수도 있음)
+      await loadChatMessages(selectedChatId);
+      
+      console.log('메시지 전송 성공:', response);
+    } catch (error) {
+      console.error('메시지 전송 실패:', error);
+      // 에러 발생 시 사용자에게 알림
+      alert('메시지 전송에 실패했습니다. 다시 시도해주세요.');
+    } finally {
       setIsLoading(false);
-    }, 2000);
+    }
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -146,79 +122,74 @@ export default function ChatView({ selectedChatId }: ChatViewProps) {
     }
   };
 
+  // 새 채팅 생성
+  const handleCreateNewChat = async (title: string) => {
+    if (!teamId) return;
+
+    try {
+      setCreatingChat(true);
+      const newChat = await createChatRoom(Number(teamId), title);
+      
+      // 새 채팅방으로 이동
+      navigate(`/docco/${teamId}?chat=${newChat.id}`);
+      
+      // 모달 닫기
+      setShowNewChatModal(false);
+      
+      // 부모 컴포넌트에 알림
+      onNewChatCreated?.();
+    } catch (error) {
+      console.error('채팅방 생성 실패:', error);
+      alert('채팅방 생성에 실패했습니다. 다시 시도해주세요.');
+    } finally {
+      setCreatingChat(false);
+    }
+  };
+
   return (
     <div className="h-full flex flex-col">
       {/* 채팅 헤더 */}
       <div className="px-6 py-4 border-b border-gray-200 bg-white">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">AI 문서 어시스턴트</h1>
-            <p className="text-gray-600 mt-1">문서에 대해 질문하고 정확한 답변을 받아보세요</p>
-          </div>
-          <Button variant="outline">
-            <i className="ri-add-line mr-2"></i>
-            새 채팅
-          </Button>
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">AI 어시스턴트</h1>
+          <p className="text-gray-600 mt-1">프로젝트에 대해 궁금한 모든 것을 질문하고 정확한 답변을 받아보세요</p>
         </div>
       </div>
 
       {/* 메시지 영역 */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <div className="flex-1 overflow-y-auto p-6">
         {messages.length === 0 ? (
           // 채팅 없을 때 표시되는 안내문
-          <div className="text-center py-6">
-            <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <i className="ri-chat-3-line text-2xl text-primary"></i>
-            </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">AI 어시스턴트와 대화를 시작하세요</h3>
-            <p className="text-gray-600 mb-6">프로젝트 문서에 대해 궁금한 것을 질문해보세요</p>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto">
-              <Card hover className="p-4">
-                <div className="flex items-center space-x-3">
-                  <i className="ri-lightbulb-line text-blue-600"></i>
-                  <span className="text-sm text-gray-700">React 컴포넌트 최적화 방법은?</span>
-                </div>
-              </Card>
+          <div className="h-full flex items-center justify-center">
+            <div className="text-center">
+              <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                <i className="ri-chat-3-line text-2xl text-primary"></i>
+              </div>
+              <h3 className="text-lg font-medium text-gray-900 mb-2">새 채팅을 만들고 AI 어시스턴트와 대화를 시작하세요</h3>
+              <p className="text-gray-600 mb-6">프로젝트에 대해 궁금한 것을 질문해보세요</p>
               
-              <Card hover className="p-4">
-                <div className="flex items-center space-x-3">
-                  <i className="ri-code-box-line text-green-600"></i>
-                  <span className="text-sm text-gray-700">API 설계 가이드라인을 알려주세요</span>
-                </div>
-              </Card>
-              
-              <Card hover className="p-4">
-                <div className="flex items-center space-x-3">
-                  <i className="ri-team-line text-purple-600"></i>
-                  <span className="text-sm text-gray-700">최근 회의에서 논의된 내용은?</span>
-                </div>
-              </Card>
-              
-              <Card hover className="p-4">
-                <div className="flex items-center space-x-3">
-                  <i className="ri-feedback-line text-orange-600"></i>
-                  <span className="text-sm text-gray-700">프로젝트 회고록에서 개선사항은?</span>
-                </div>
-              </Card>
+              <Button onClick={() => setShowNewChatModal(true)}>
+                <i className="ri-add-line mr-2"></i>
+                새 채팅 시작
+              </Button>
             </div>
           </div>
         ) : (
-          <>
+          <div className="space-y-6">
             {/* 채팅이 있을 때 */}
             {messages.map((message) => (
-              <div key={message.id} className={`flex ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-3xl ${message.type === 'user' ? 'order-2' : 'order-1'}`}>
-                  <div className={`flex items-start space-x-3 ${message.type === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`}>
+              <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-3xl ${message.role === 'user' ? 'order-2' : 'order-1'}`}>
+                  <div className={`flex items-start space-x-3 ${message.role === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`}>
                     <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                      message.type === 'user' ? 'bg-primary' : 'bg-gray-200'
+                      message.role === 'user' ? 'bg-primary' : 'bg-gray-200'
                     }`}>
-                      <i className={`${message.type === 'user' ? 'ri-user-line text-white' : 'ri-robot-line text-gray-600'} text-sm`}></i>
+                      <i className={`${message.role === 'user' ? 'ri-user-line text-white' : 'ri-robot-line text-gray-600'} text-sm`}></i>
                     </div>
                     
-                    <div className={`flex-1 ${message.type === 'user' ? 'text-right' : ''}`}>
+                    <div className={`flex-1 ${message.role === 'user' ? 'text-right' : ''}`}>
                       <div className={`inline-block p-4 rounded-lg ${
-                        message.type === 'user' 
+                        message.role === 'user' 
                           ? 'bg-primary text-white' 
                           : 'bg-white border border-gray-200'
                       }`}>
@@ -243,8 +214,8 @@ export default function ChatView({ selectedChatId }: ChatViewProps) {
                         </div>
                       )}
                       
-                      <div className={`text-xs text-gray-500 mt-2 ${message.type === 'user' ? 'text-right' : ''}`}>
-                        {message.timestamp}
+                      <div className={`text-xs text-gray-500 mt-2 ${message.role === 'user' ? 'text-right' : ''}`}>
+                        {formatTimeAgo(message.created_at)}
                       </div>
                     </div>
                   </div>
@@ -272,38 +243,63 @@ export default function ChatView({ selectedChatId }: ChatViewProps) {
             )}
             
             <div ref={messagesEndRef} />
-          </>
+          </div>
         )}
       </div>
 
       {/* 채팅 입력창 */}
       <div className="p-6 border-t border-gray-200 bg-white">
-        <div className="flex space-x-4">
-          <div className="flex-1">
-            <textarea
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="문서에 대해 질문해보세요..."
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-transparent"
-              rows={2}
-              disabled={isLoading}
-            />
+        {!selectedChatId ? (
+          // 채팅방이 선택되지 않았을 때
+          <div className="flex space-x-4 opacity-50">
+            <div className="flex-1">
+              <textarea
+                value=""
+                placeholder="채팅방을 선택하거나 새 채팅을 시작하세요..."
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg resize-none bg-gray-50 cursor-not-allowed"
+                rows={2}
+                disabled
+              />
+            </div>
+            <Button
+              disabled
+              className="self-end mb-2 opacity-50 cursor-not-allowed"
+            >
+              <i className="ri-send-plane-line"></i>
+            </Button>
           </div>
-          <Button
-            onClick={handleSendMessage}
-            disabled={!inputValue.trim() || isLoading}
-            className="self-end mb-2"
-          >
-            <i className="ri-send-plane-line"></i>
-          </Button>
-        </div>
-        
-        {/* <div className="flex items-center justify-between mt-3 text-sm text-gray-500">
-          <span>Enter로 전송, Shift+Enter로 줄바꿈</span>
-          <span>{inputValue.length}/2000</span>
-        </div> */}
+        ) : (
+          // 채팅방이 선택되었을 때
+          <div className="flex space-x-4">
+            <div className="flex-1">
+              <textarea
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                onKeyPress={handleKeyPress}
+                placeholder="문서에 대해 질문해보세요..."
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-transparent"
+                rows={2}
+                disabled={isLoading}
+              />
+            </div>
+            <Button
+              onClick={handleSendMessage}
+              disabled={!inputValue.trim() || isLoading}
+              className="self-end mb-2"
+            >
+              <i className="ri-send-plane-line"></i>
+            </Button>
+          </div>
+        )}
       </div>
+
+      {/* 새 채팅 생성 모달 */}
+      <NewChatModal
+        isOpen={showNewChatModal}
+        onClose={() => setShowNewChatModal(false)}
+        onSubmit={handleCreateNewChat}
+        isLoading={creatingChat}
+      />
     </div>
   );
 }

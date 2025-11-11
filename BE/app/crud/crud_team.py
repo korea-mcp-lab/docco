@@ -9,7 +9,7 @@ from app.models.teams import Team
 from app.models.user_team import user_team_association
 from app.schemas.teams import TeamCreate, TeamUpdate
 from app.core.redis_client import get_redis_client
-from app.core.config import get_setting
+from app.core.config import settings
 import secrets
 import string
 
@@ -103,7 +103,6 @@ async def create_team(
     새 Team 생성 (teamCode, projectName, description, inviteCode 자동 생성)     
     초대 코드는 Redis에 저장되며 설정된 시간 후 만료됩니다.
     """
-    settings = get_setting()
     redis_client = await get_redis_client()
 
     # 초대 코드 생성 및 중복 체크 (최대 10번 시도)
@@ -251,7 +250,6 @@ async def regenerate_invite_code(
     팀의 초대 코드 재생성
     기존 초대 코드를 Redis에서 제거하고 새로운 코드 생성
     """
-    settings = get_setting()
     redis_client = await get_redis_client()
 
     # 기존 초대 코드를 Redis에서 제거

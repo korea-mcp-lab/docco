@@ -4,13 +4,11 @@ from typing import Dict, List, Any
 from pinecone import Pinecone, ServerlessSpec
 from langchain_upstage import UpstageEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter, MarkdownHeaderTextSplitter
-from app.core.config import get_setting
+from app.core.config import settings
 
 # ======================================
 # ⚙️ 설정 로드
 # ======================================
-settings = get_setting()
-
 PINECONE_API_KEY = settings.PINECONE_API_KEY
 PINECONE_ENV = settings.PINECONE_ENVIRONMENT
 

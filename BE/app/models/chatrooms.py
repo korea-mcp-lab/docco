@@ -12,3 +12,4 @@ class ChatRoom(Base):
     team_id = Column(Integer, nullable=False, index=True)
 
     created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now())

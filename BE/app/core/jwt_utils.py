@@ -1,10 +1,7 @@
 from datetime import datetime, timedelta
 from typing import Optional
 import jwt
-from ..core.config import get_setting
-
-settings = get_setting()
-
+from ..core.config import settings
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """

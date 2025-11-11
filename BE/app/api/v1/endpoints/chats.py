@@ -1,18 +1,18 @@
+import json
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from typing import List
 from app.core.auth import get_current_user
-from app.core.graph import run_agent_graph
-import json
-import asyncio
-
-from app.db.session import get_db_session
+from app.db.session import get_db_session, AsyncSessionFactory
 from app.crud import crud_chat
 from app.schemas.chatrooms import (
     ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
 )
 from app.schemas.response import SuccessResponse
+from app.core.graph import super_visor
 
 router = APIRouter()
 TAGS = ["Chat"]
@@ -97,14 +97,15 @@ async def send_chat_and_stream(
     if db_chat is None:
         raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없거나 소유자가 아닙니다.")
 
-    await crud_chat.create_user_message(
+    await crud_chat.create_message(
         db=db, 
         message_in=message_in, 
         chat_room_id=chat_room_id, 
-        user_id=current_user.id
+        user_id=current_user.id,
+        role="user"
     )
 
-    generator = _ai_agent_stream(message_in.content, chat_room_id, db)
+    generator = _ai_agent_stream(message_in.content, chat_room_id)
 
     return StreamingResponse(generator, media_type="text/event-stream")
 
@@ -115,7 +116,6 @@ async def send_chat_and_stream(
     status_code=status.HTTP_200_OK, 
     tags=TAGS
 )
-
 async def delete_chat_room(
     chat_room_id: int, 
     current_user = Depends(get_current_user),
@@ -127,49 +127,87 @@ async def delete_chat_room(
     
     return {"data": {"message": "채팅방이 성공적으로 삭제되었습니다."}}
 
-async def _ai_agent_stream(prompt: str, chat_room_id: int, db: AsyncSession):
+async def _ai_agent_stream(prompt: str, chat_room_id: int):
     """
-    LangGraph 에이전트 비동기 스트리밍 및 DB 저장
+    [수정됨] AI의 사고 과정(tool_call, tool_result)과
+    최종 답변 생성 과정(message_token)을 모두 SSE로 스트리밍합니다.
     """
+    final_answer_content = "" 
+    db: AsyncSession | None = None
     
-    final_text = "" # 최종 답변을 저장할 변수
+    streamed_message_content = ""
+
+    print(f"[SSE Stream] Start for ChatRoom: {chat_room_id} (Stateless)")
 
     try:
-        # 1️⃣ (수정) 'await'를 사용하여 비동기 함수를 '실행'하고 결과를 기다립니다.
-        print("🤖 [Stream] 에이전트 그래프 실행 시작...")
-        result = await run_agent_graph(prompt) 
-        print("🤖 [Stream] 에이전트 그래프 실행 완료.")
+        db = AsyncSessionFactory()
+        input_messages = [HumanMessage(content=prompt)]
 
-        # 2️⃣ 그래프 실행 결과에서 답변 추출
-        final_text = result.get("answer", "죄송합니다, 답변을 생성하지 못했습니다.")
-        references = result.get("references", [])
-        
-        # 3️⃣ "최종 답변" SSE로 스트리밍 
-        payload = {
-            "text": final_text, 
-            "progress": 1.0, 
-            "references": references 
-        }
-        yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-        await asyncio.sleep(0.1)
+        async for last_message in super_visor.astream(input_messages):            
+            sse_data = None
+
+            if isinstance(last_message, AIMessage):
+                if last_message.tool_calls:
+                    tool_call = last_message.tool_calls[0]
+                    sse_data = {
+                        "type": "tool_call",
+                        "tool_name": tool_call.get('name'),
+                        "tool_args": tool_call.get('args')
+                    }
+                    streamed_message_content = "" 
+                
+                else:
+                    new_content = last_message.content[len(streamed_message_content):]
+
+                    if new_content:
+                        sse_data = {
+                            "type": "message_token", 
+                            "content": new_content
+                        }
+                        streamed_message_content = last_message.content
+                        
+                    final_answer_content = last_message.content
+            
+            elif isinstance(last_message, ToolMessage):
+                sse_data = {
+                    "type": "tool_result",
+                    "tool_name": last_message.name,
+                    "content": last_message.content
+                }
+                streamed_message_content = "" 
+
+            if sse_data:
+                yield f"data: {json.dumps(sse_data, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0.01)
 
     except Exception as e:
-        print(f"❌ Streaming/Agent error: {e}")
-        error_payload = {"error": f"에이전트 실행 중 오류 발생: {str(e)}"}
-        yield f"data: {json.dumps(error_payload, ensure_ascii=False)}\n\n"
-        final_text = "" 
+        print(f"[SSE Stream] Error in ChatRoom {chat_room_id}: {e}")
+        error_data = {"type": "error", "content": str(e)}
+        yield f"data: {json.dumps(error_data, ensure_ascii=False)}\n\n"
+        if db:
+            await db.rollback()
     
     finally:
-        if final_text:
+        print(f"[SSE Stream] End for ChatRoom: {chat_room_id}")
+        yield f"data: {json.dumps({'type': 'stream_end', 'status': 'done'})}\n\n"
+        
+        if final_answer_content and db:
             try:
-                await crud_chat.create_ai_message(
-                    db=db, content=final_text, chat_room_id=chat_room_id
+                ai_message_in = MessageCreate(content=final_answer_content, role="ai")
+                await crud_chat.create_message(
+                    db=db,
+                    message_in=ai_message_in,
+                    chat_room_id=chat_room_id,
+                    user_id=None,
+                    role="ai"
                 )
-                print("✅ [Stream] AI 메시지 세션에 추가 완료.")
-            except Exception as e:
-                print(f"❌ [Stream] DB 저장 실패: {e}")
-                yield f"data: {json.dumps({'error': f'DB 저장 실패: {e}'})}\n\n"
-        else:
-            print("⚠️ [Stream] 저장할 최종 답변 없음.")
+                await db.commit()
+                print(f"[SSE Stream] Saved AI message to DB for chat_room {chat_room_id}")
+            except Exception as db_e:
+                print(f"[SSE Stream] FAILED to save AI message to DB: {db_e}")
+                if db: await db.rollback()
+        elif not final_answer_content:
+             print(f"[SSE Stream] No final AI answer generated, nothing to save to DB.")
 
-        yield f"data: {json.dumps({'done': True})}\n\n"
+        if db:
+            await db.close()

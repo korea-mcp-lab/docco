@@ -3,11 +3,10 @@ from langchain_openai import ChatOpenAI
 from langchain_core.messages import AIMessage
 from app.utils.embeddings_pinecone import search_similar
 from langchain.chat_models.base import init_chat_model
-from app.core.config import get_setting
+from app.core.config import settings
 import asyncio
 
 # LLM 초기화
-settings = get_setting()
 _llm = None
 
 def get_llm_client():
@@ -16,7 +15,7 @@ def get_llm_client():
         print("🔵 [INIT] RAG용 ChatOpenAI LLM 클라이언트 초기화...")
         # _llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.4)
         _llm = init_chat_model(
-            model=settings.OPENAI_MODEL, 
+            model="gpt-4o-mini", 
             model_provider="openai",
             api_key=settings.OPENAI_API_KEY,
             base_url=settings.OPENAI_API_BASE

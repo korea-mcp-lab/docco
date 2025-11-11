@@ -10,6 +10,7 @@ class ChatRoomRead(BaseModel):
     team_id: int
     title: str | None = "New Chat"
     created_at: datetime
+    updated_at: datetime
 
     class Config:
         from_attributes = True
@@ -21,6 +22,7 @@ class MessageRead(BaseModel):
     id: int
     chat_room_id: int
     content: str
+    role: str
     created_at: datetime
 
     class Config:

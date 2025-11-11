@@ -14,6 +14,7 @@ class Document(Base):
     category = Column(Enum(DocumentCategory), nullable=True, index=True)
     status = Column(Enum(DocumentStatus), nullable=False, default=DocumentStatus.DRAFT, index=True)
     team_id = Column(Integer, ForeignKey("team.id", ondelete="SET NULL"), nullable=True, index=True)
+    source_updated_at = Column(DateTime, nullable=True, comment="외부 소스(Notion, GitHub 등)에서 문서가 마지막으로 업데이트된 시간")
 
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

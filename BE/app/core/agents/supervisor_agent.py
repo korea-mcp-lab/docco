@@ -4,10 +4,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from langchain.chat_models.base import init_chat_model
 from app.utils.embeddings_pinecone import search_similar
-from app.core.config import get_setting
-
-# 올바른 모델명으로 수정
-settings = get_setting()
+from app.core.config import settings
 
 _llm = None
 
