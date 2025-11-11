@@ -12,14 +12,32 @@ export default function DoccoPage() {
   const [mode, setMode] = useState<'documents' | 'chat'>('documents');
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  const [refreshChatList, setRefreshChatList] = useState(0);
   
-  // URL 쿼리 파라미터에서 type 읽기
+  // URL 쿼리 파라미터 읽기
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const typeParam = params.get('type');
-    if (typeParam) {
+    const chatParam = params.get('chat');
+    
+    if (chatParam !== null) {
+      // chat 파라미터가 있으면 채팅 모드로 전환
+      setMode('chat');
+      if (chatParam) {
+        // chat=1 형태로 값이 있으면 해당 채팅 선택
+        setSelectedChatId(chatParam);
+      } else {
+        // chat 파라미터만 있고 값이 없으면 null
+        setSelectedChatId(null);
+      }
+    } else if (typeParam) {
+      // type 파라미터가 있으면 문서 모드
       setMode('documents');
       setSelectedDocType(typeParam);
+    } else {
+      // 아무것도 없으면 문서 모드 + all
+      setMode('documents');
+      setSelectedDocType('all');
     }
   }, [location.search]);
 
@@ -38,6 +56,11 @@ export default function DoccoPage() {
     setSelectedChatId(chatId);
   };
 
+  const handleNewChatCreated = () => {
+    // 새 채팅이 생성되면 사이드바 채팅 목록을 새로고침하기 위해 상태 업데이트
+    setRefreshChatList(prev => prev + 1);
+  };
+
   return (
     <div className="h-screen flex flex-col bg-gray-50">
       <Header 
@@ -50,6 +73,8 @@ export default function DoccoPage() {
           onModeChange={handleModeChange}
           onDocumentTypeSelect={handleDocumentTypeSelect}
           onChatSelect={handleChatSelect}
+          onNewChatCreated={handleNewChatCreated}
+          refreshTrigger={refreshChatList}
         />
         
         <main className="flex-1 overflow-auto">
@@ -60,7 +85,10 @@ export default function DoccoPage() {
               <DocumentView documentType={selectedDocType} />
             )
           ) : (
-            <ChatView selectedChatId={selectedChatId} />
+            <ChatView 
+              selectedChatId={selectedChatId}
+              onNewChatCreated={handleNewChatCreated}
+            />
           )}
         </main>
       </div>

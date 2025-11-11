@@ -2,25 +2,37 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { getMyTeams, type Team as ApiTeam } from '../../api/teams';
 import { getDocStatsByCategory, type CategoryStat } from '../../api/docs';
+import { getChatRooms, createChatRoom, type ChatRoom } from '../../api/chats';
+import { formatTimeAgo } from '../../utils/dateFormat';
+import NewChatModal from '../docco/NewChatModal';
 
 interface SidebarProps {
   mode: 'documents' | 'chat';
   onModeChange: (mode: 'documents' | 'chat') => void;
   onDocumentTypeSelect?: (type: string) => void;
   onChatSelect?: (chatId: string) => void;
+  onNewChatCreated?: () => void;
+  refreshTrigger?: number;
 }
 
-export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onChatSelect }: SidebarProps) {
+export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onChatSelect, onNewChatCreated, refreshTrigger }: SidebarProps) {
   const [selectedDocType, setSelectedDocType] = useState('all');
   const [showTeamDropdown, setShowTeamDropdown] = useState(false);
   const [teams, setTeams] = useState<ApiTeam[]>([]);
   const [loading, setLoading] = useState(true);
   const [categoryStats, setCategoryStats] = useState<CategoryStat[]>([]);
+  const [chatRooms, setChatRooms] = useState<ChatRoom[]>([]);
+  const [loadingChats, setLoadingChats] = useState(false);
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [creatingChat, setCreatingChat] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { teamId } = useParams();
 
-  // URL 쿼리 파라미터에서 type 읽어서 선택된 문서 타입 업데이트
+  // URL 쿼리 파라미터에서 type과 chat 읽어서 선택된 항목 업데이트
+  const params = new URLSearchParams(location.search);
+  const currentChatId = params.get('chat');
+  
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const typeParam = params.get('type');
@@ -62,12 +74,60 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
     fetchCategoryStats();
   }, [teamId]);
 
+  // 채팅방 목록 가져오기
+  useEffect(() => {
+    const fetchChatRooms = async () => {
+      if (!teamId || mode !== 'chat') return;
+
+      try {
+        setLoadingChats(true);
+        const rooms = await getChatRooms(Number(teamId));
+        setChatRooms(rooms);
+      } catch (error) {
+        console.error('채팅방 목록 조회 실패:', error);
+      } finally {
+        setLoadingChats(false);
+      }
+    };
+
+    fetchChatRooms();
+  }, [teamId, mode, refreshTrigger]);
+
   // 현재 선택된 팀
   const currentTeam = teams.find(team => String(team.id) === teamId) || teams[0];
 
   const handleTeamChange = (newTeamId: number) => {
     navigate(`/docco/${newTeamId}`);
     setShowTeamDropdown(false);
+  };
+
+  // 새 채팅 생성
+  const handleCreateNewChat = async (title: string) => {
+    if (!teamId) return;
+
+    try {
+      setCreatingChat(true);
+      const newChat = await createChatRoom(Number(teamId), title);
+      
+      // 새 채팅방으로 이동
+      navigate(`/docco/${teamId}?chat=${newChat.id}`);
+      onChatSelect?.(String(newChat.id));
+      
+      // 모달 닫기
+      setShowNewChatModal(false);
+      
+      // 채팅방 목록 새로고침
+      const rooms = await getChatRooms(Number(teamId));
+      setChatRooms(rooms);
+      
+      // 부모 컴포넌트에 알림
+      onNewChatCreated?.();
+    } catch (error) {
+      console.error('채팅방 생성 실패:', error);
+      alert('채팅방 생성에 실패했습니다. 다시 시도해주세요.');
+    } finally {
+      setCreatingChat(false);
+    }
   };
 
   // 카테고리별 문서 개수 가져오기
@@ -86,15 +146,6 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
     { id: 'retrospective', name: '회고록', icon: 'ri-feedback-line', count: getCategoryCount('retrospective') },
     { id: 'technical', name: '기술문서', icon: 'ri-code-box-line', count: getCategoryCount('technical') },
     { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: getCategoryCount('spec') }
-  ];
-
-  // 채팅 예시 데이터
-  const recentChats = [
-    { id: '1', title: 'React 컴포넌트 구조 질문', time: '2시간 전' },
-    { id: '2', title: 'API 설계 관련 문의', time: '1일 전' },
-    { id: '3', title: '데이터베이스 스키마 검토', time: '2일 전' },
-    { id: '4', title: '프로젝트 아키텍처 논의', time: '3일 전' },
-    { id: '5', title: '성능 최적화 방안', time: '1주 전' }
   ];
 
   return (
@@ -193,7 +244,10 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
       <div className="p-4 border-b border-gray-200">
         <div className="flex bg-gray-100 rounded-lg p-1">
           <button
-            onClick={() => onModeChange('documents')}
+            onClick={() => {
+              onModeChange('documents');
+              navigate(`/docco/${teamId}`);
+            }}
             className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
               mode === 'documents' 
                 ? 'bg-white text-primary shadow-sm' 
@@ -204,7 +258,10 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
             문서
           </button>
           <button
-            onClick={() => onModeChange('chat')}
+            onClick={() => {
+              onModeChange('chat');
+              navigate(`/docco/${teamId}?chat`);
+            }}
             className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
               mode === 'chat' 
                 ? 'bg-white text-primary shadow-sm' 
@@ -258,27 +315,64 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
           <div className="p-4">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-semibold text-gray-900">채팅 기록</h3>
-              <button className="p-1 text-gray-400 hover:text-gray-600 cursor-pointer">
+              <button 
+                onClick={() => setShowNewChatModal(true)}
+                className="p-1 text-gray-400 hover:text-gray-600 cursor-pointer transition-colors"
+                title="새 채팅 시작"
+              >
                 <i className="ri-add-line text-base"></i>
               </button>
             </div>
-            <div className="space-y-2">
-              {recentChats.map((chat) => (
-                <button
-                  key={chat.id}
-                  onClick={() => onChatSelect?.(chat.id)}
-                  className="w-full p-3 text-left rounded-lg hover:bg-gray-50 border border-transparent hover:border-gray-200 transition-colors cursor-pointer"
-                >
-                  <div className="text-sm font-medium text-gray-900 mb-1 line-clamp-2">
-                    {chat.title}
-                  </div>
-                  <div className="text-xs text-gray-500">{chat.time}</div>
-                </button>
-              ))}
-            </div>
+            {loadingChats ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="text-sm text-gray-500">로딩 중...</div>
+              </div>
+            ) : chatRooms.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <i className="ri-chat-off-line text-4xl text-gray-300 mb-2"></i>
+                <p className="text-sm text-gray-500">채팅 기록이 없습니다</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {chatRooms.map((chat) => {
+                  const isSelected = currentChatId === String(chat.id);
+                  return (
+                    <button
+                      key={chat.id}
+                      onClick={() => {
+                        onChatSelect?.(String(chat.id));
+                        navigate(`/docco/${teamId}?chat=${chat.id}`);
+                      }}
+                      className={`w-full p-3 text-left rounded-lg transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-primary/10 hover:bg-primary/15'
+                          : 'bg-white hover:bg-gray-50 hover:border-gray-200'
+                      }`}
+                    >
+                      <div className={`text-sm font-medium mb-1 line-clamp-2 ${
+                        isSelected ? 'text-primary' : 'text-gray-900'
+                      }`}>
+                        {chat.title}
+                      </div>
+                      <div className='text-xs text-gray-500'>
+                        {formatTimeAgo(chat.created_at)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {/* 새 채팅 생성 모달 */}
+      <NewChatModal
+        isOpen={showNewChatModal}
+        onClose={() => setShowNewChatModal(false)}
+        onSubmit={handleCreateNewChat}
+        isLoading={creatingChat}
+      />
     </div>
   );
 }
