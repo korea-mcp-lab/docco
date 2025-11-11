@@ -1,0 +1,156 @@
+import * as vscode from "vscode";
+
+export interface ChatPayload {
+  input: string;
+  conversationId?: string;
+  workspace?: string;
+}
+
+export interface TaskResult {
+  task: string;
+  status: string;
+  details?: string;
+}
+
+export interface PlanPhasePreview {
+  phase: string;
+  items: string[];
+}
+
+export interface PlanPreview {
+  goal?: string;
+  planMarkdown: string;
+  planToken: string;
+  tasks?: PlanPhasePreview[];
+  generatedAt?: string;
+}
+
+export interface ChatResult {
+  output: string;
+  conversationId?: string;
+  traceId?: string;
+  taskResults?: TaskResult[];
+  progressLog?: string[];
+  planPreview?: PlanPreview;
+}
+
+interface LangGraphClientOptions {
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
+export class LangGraphClient {
+  private readonly baseUrl: string;
+  private readonly timeoutMs: number;
+  private readonly planRunTimeoutMs: number;
+
+  constructor(options: LangGraphClientOptions = {}) {
+    const config = vscode.workspace.getConfiguration("docco");
+    this.baseUrl =
+      options.baseUrl ??
+      config.get<string>("langgraphServerUrl") ??
+      "http://127.0.0.1:8000";
+    this.timeoutMs =
+      options.timeoutMs ?? config.get<number>("langgraphTimeoutMs") ?? 90000;
+    this.planRunTimeoutMs = Math.max(
+      this.timeoutMs,
+      config.get<number>("langgraphPlanRunTimeoutMs") ?? 300000
+    );
+  }
+
+  async chat(payload: ChatPayload): Promise<ChatResult> {
+    const controller = new AbortController();
+    const timeoutMs = this.resolveTimeout(payload.input);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(`${this.baseUrl}/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          input: payload.input,
+          conversation_id: payload.conversationId,
+          workspace: payload.workspace,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`LangGraph 호출 실패 (${response.status}): ${text}`);
+      }
+
+      const raw = (await response.json()) as {
+        output: string;
+        conversation_id?: string;
+        trace_id?: string;
+        task_results?: Array<Record<string, string>>;
+        progress_log?: string[];
+        plan_preview?: {
+          goal?: string;
+          plan_markdown?: string;
+          plan_token?: string;
+          tasks?: Array<{ phase?: string; items?: string[] }>;
+          generated_at?: string;
+        };
+      };
+
+      const taskResults = raw.task_results?.map<TaskResult>((item) => ({
+        task: item.task ?? "",
+        status: item.status ?? "unknown",
+        ...(item.details ? { details: item.details } : {}),
+      }));
+
+      const progressLog =
+        raw.progress_log?.filter((entry) => !!entry?.trim()) ?? undefined;
+
+      const planPreview = raw.plan_preview
+        ? {
+            ...(raw.plan_preview.goal ? { goal: raw.plan_preview.goal } : {}),
+            planMarkdown: raw.plan_preview.plan_markdown ?? "",
+            planToken: raw.plan_preview.plan_token ?? "",
+            ...(raw.plan_preview.tasks
+              ? {
+                  tasks: raw.plan_preview.tasks
+                    .map((task) => ({
+                      phase: task.phase ?? "",
+                      items: task.items ?? [],
+                    }))
+                    .filter((task) => task.phase || task.items.length > 0),
+                }
+              : {}),
+            ...(raw.plan_preview.generated_at
+              ? { generatedAt: raw.plan_preview.generated_at }
+              : {}),
+          }
+        : undefined;
+
+      const result: ChatResult = {
+        output: raw.output,
+        ...(raw.conversation_id ? { conversationId: raw.conversation_id } : {}),
+        ...(raw.trace_id ? { traceId: raw.trace_id } : {}),
+        ...(taskResults ? { taskResults } : {}),
+        ...(progressLog ? { progressLog } : {}),
+        ...(planPreview ? { planPreview } : {}),
+      };
+
+      return result;
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error("LangGraph 서버 응답 시간이 초과되었습니다.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private resolveTimeout(rawInput: string): number {
+    const normalized = (rawInput ?? "").trim().toLowerCase();
+    return normalized.startsWith("/plan-run")
+      ? this.planRunTimeoutMs
+      : this.timeoutMs;
+  }
+}
