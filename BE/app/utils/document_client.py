@@ -24,7 +24,6 @@ def get_classify_llm():
     """분류용 LLM 클라이언트 (지연 초기화)"""
     global _document_classify_llm
     if _document_classify_llm is None:
-        print("🔵 [INIT] 'document_classify_llm' (gpt-4o-mini) 클라이언트 초기화...")
         _document_classify_llm = init_chat_model(
             "gpt-4o-mini", 
             model_provider="openai",
@@ -37,7 +36,6 @@ def get_technical_llm():
     """기술문서 작성용 LLM 클라이언트 (지연 초기화)"""
     global _technical_writing_llm
     if _technical_writing_llm is None:
-        print("🔵 [INIT] 'technical_writing_llm' (gpt-5) 클라이언트 초기화...")
         _technical_writing_llm = init_chat_model(
             "gpt-5",
             model_provider="openai",
@@ -117,7 +115,7 @@ def classify_document(state: dict):
     {text}
     """
 
-    result = get_classify_llm.invoke([
+    result = get_classify_llm().invoke([  # ✅ 함수 호출 추가: get_classify_llm()
         SystemMessage(content="당신은 프로젝트 내부 문서의 구조와 목적을 분석하여 유형을 분류하는 전문 문서 분류기입니다."),
         HumanMessage(content=prompt)
     ])
@@ -132,9 +130,7 @@ def classify_document(state: dict):
 
     if not doc_type:
         doc_type = "미분류"
-        print("⚠️ 분류 실패: 기본값 '미분류'로 처리합니다.")
 
-    print(f"📝 분류 결과: {doc_type}")
     return {
         "doc_type": doc_type,
         "text": state["text"],
@@ -155,7 +151,6 @@ def apply_technical_writing(content: str, doc_type: str, title: str) -> str:
     
     # 템플릿이 없으면 원본 반환
     if not template_path or not template_path.exists():
-        print(f"⚠️  템플릿 없음 ({template_path}), 원본 사용")
         return content
     
     # 템플릿 로드

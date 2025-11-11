@@ -1,3 +1,4 @@
+import asyncio
 from typing import TypedDict, Annotated, List, Dict, Any
 from langchain_core.outputs import llm_result
 from langgraph.graph import StateGraph, MessagesState, END
@@ -9,6 +10,7 @@ from langgraph.prebuilt import create_react_agent
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 from app.core.config import settings
+from app.core.agents.sync_agent import sync_notion_to_database
 
 # from app.core.agents.supervisor_agent import supervisor_node
 # from app.core.agents.rag_agent import rag_agent_node
@@ -98,7 +100,10 @@ class SuperVisor:
             streaming=True
         )
         
-        self.tools = [count_five]
+        self.tools = [
+            count_five,
+            sync_notion_to_database
+        ]
         
         self.agent = create_react_agent(
             model=self.llm,
