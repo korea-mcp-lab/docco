@@ -8,15 +8,6 @@ from langchain_core.output_parsers import StrOutputParser
 from langgraph.prebuilt import create_react_agent
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
-<<<<<<< HEAD
-# <<<<<<< HEAD
-from app.core.config import settings
-import asyncio
-# =======
-=======
-from app.core.config import settings
-import asyncio
->>>>>>> d9587528962e9e4336ba884f5d046afe4bbc9070
 
 # from app.core.agents.supervisor_agent import supervisor_node
 # from app.core.agents.rag_agent import rag_agent_node
@@ -34,22 +25,13 @@ import asyncio
 #     print(f"✅ OPENAI_API_KEY 설정 완료: {settings.OPENAI_API_KEY[:10]}...")
 # else:
 #     print("⚠️  OPENAI_API_KEY가 설정되지 않았습니다!")
-<<<<<<< HEAD
+
 
 # if settings.OPENAI_API_BASE:
 #     os.environ["OPENAI_API_BASE"] = settings.OPENAI_API_BASE
 #     print(f"✅ OPENAI_API_BASE 설정 완료: {settings.OPENAI_API_BASE[:10]}...")
 # else:
 #     print("⚠️  OPENAI_API_BASE 설정되지 않았습니다!")
-
-=======
-
-# if settings.OPENAI_API_BASE:
-#     os.environ["OPENAI_API_BASE"] = settings.OPENAI_API_BASE
-#     print(f"✅ OPENAI_API_BASE 설정 완료: {settings.OPENAI_API_BASE[:10]}...")
-# else:
-#     print("⚠️  OPENAI_API_BASE 설정되지 않았습니다!")
->>>>>>> d9587528962e9e4336ba884f5d046afe4bbc9070
 
 graph_builder = StateGraph(MessagesState)
 
