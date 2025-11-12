@@ -1,47 +1,22 @@
-from typing import TypedDict, Annotated, List, Dict, Any
-from langchain_core.outputs import llm_result
-from langgraph.graph import StateGraph, MessagesState, END
+from typing import List, Dict, Any, TypedDict, Optional, Sequence
+from langchain.agents import create_agent, AgentState
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.tools import tool
 from langchain_core.output_parsers import StrOutputParser
-from langgraph.prebuilt import create_react_agent
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 from app.core.config import settings
-
-# from app.core.agents.supervisor_agent import supervisor_node
-# from app.core.agents.rag_agent import rag_agent_node
-# from app.core.agents.sync_agent import sync_agent_node
-# from app.core.agents.chitchat_agent import chitchat_agent_node
-# import os
-
-
-
-# settings = get_setting()
-
-# OpenAI API 키를 환경변수로 설정 (create_agent가 환경변수를 찾음)
-# if settings.OPENAI_API_KEY:
-#     os.environ["OPENAI_API_KEY"] = settings.OPENAI_API_KEY
-#     print(f"✅ OPENAI_API_KEY 설정 완료: {settings.OPENAI_API_KEY[:10]}...")
-# else:
-#     print("⚠️  OPENAI_API_KEY가 설정되지 않았습니다!")
-
-
-# if settings.OPENAI_API_BASE:
-#     os.environ["OPENAI_API_BASE"] = settings.OPENAI_API_BASE
-#     print(f"✅ OPENAI_API_BASE 설정 완료: {settings.OPENAI_API_BASE[:10]}...")
-# else:
-#     print("⚠️  OPENAI_API_BASE 설정되지 않았습니다!")
-
-graph_builder = StateGraph(MessagesState)
+import asyncio
+from langgraph.checkpoint.memory import InMemorySaver 
+import uuid
 
 class CountFiveResponse(BaseModel):
     hasFive: bool
     count: int
 
 @tool
-def count_five(user_question: str) -> CountFiveResponse:
+async def count_five(user_question: str) -> CountFiveResponse:
     """
     Only if user asks for it, counts the number of occurrences of the digit '5' in a user's input.
 
@@ -74,7 +49,7 @@ def count_five(user_question: str) -> CountFiveResponse:
     count_five_chain = count_five_prompt | llm | StrOutputParser()
     
     # chain 실행하여 결과 얻기
-    result = count_five_chain.invoke({"user_question": user_question})
+    result = await count_five_chain.ainvoke({"user_question": user_question})
     
     # 결과 파싱
     try:
@@ -87,7 +62,22 @@ def count_five(user_question: str) -> CountFiveResponse:
 
     # CountFiveResponse 형태로 리턴
     return {"hasFive": has_five, "count": count}
-    
+
+# 에이전트의 내부 상태 스키마 (State Schema)
+class CustomAgentState(TypedDict):
+    messages: Sequence[BaseMessage]
+    user_id: int
+    team_id: int
+    api_tokens: Dict[str, str]
+
+# 메서드 호출용 설정(Config) 객체
+class AgentConfig(BaseModel):
+    messages: List[BaseMessage]
+    thread_id: int
+    user_id: int
+    team_id: int
+    api_tokens: Dict[str, str]
+
 class SuperVisor:
     def __init__(self):
         self.llm = ChatOpenAI(
@@ -99,190 +89,76 @@ class SuperVisor:
         )
         
         self.tools = [count_five]
-        
-        self.agent = create_react_agent(
+        self.checkpointer = InMemorySaver()
+
+        self.agent = create_agent(
             model=self.llm,
             tools=self.tools,
-            prompt=
-            """
-            Use the tools provided to you to answer the user's question.
-            Answer in Korean.
-            """
+            system_prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
+            state_schema=CustomAgentState,
+            checkpointer=self.checkpointer
         )
         
-    async def astream(self, messages: List[BaseMessage]):
+    async def astream(self, config: AgentConfig):
         """
-        에이전트에 메시지를 전송하고 비동기 스트리밍 응답을 받습니다.
-        
-        Args:
-            content: 사용자 질문
-            
-        Yields:
-            각 청크의 마지막 메시지
+        에이전트에 Config를 전송하고 비동기 스트리밍 응답을 받습니다.
         """
+
+        # CustomAgentState 스키마와 일치하는 입력 딕셔너리 생성
+        input_data = {
+            "messages": config.messages,
+            "user_id": config.user_id,
+            "team_id": config.team_id,
+            "api_tokens": config.api_tokens
+        }
+
+        # Checkpointer가 사용할 Config 구성
+        checkpointer_config = {"configurable": {"thread_id": config.thread_id}}
+
         async for chunk in self.agent.astream(
-            {"messages": messages}, 
+            input_data, 
+            checkpointer_config,
             stream_mode="values"
         ):
             chunk['messages'][-1].pretty_print()
             yield chunk['messages'][-1] 
     
-    async def ainvoke(self, messages: List[BaseMessage]) -> Dict[str, Any]:
-        """
-        에이전트에 메시지를 전송하고 최종 응답을 받습니다.
+    async def ainvoke(self, config: AgentConfig) -> Dict[str, Any]:
         
-        Args:
-            content: 사용자 질문
-            
-        Returns:
-            에이전트의 최종 응답
-        """
+        # 1. 스키마와 일치하는 입력 딕셔너리
+        input_data = {
+            "messages": config.messages,
+            "user_id": config.user_id,
+            "team_id": config.team_id,
+            "api_tokens": config.api_tokens
+        }
         
-        result = await self.agent.ainvoke({"messages": messages})
-        return result
+        # 2. Checkpointer Config
+        checkpointer_config = {"configurable": {"thread_id": config.thread_id}}
 
-# AIService 인스턴스 생성
+        return await self.agent.ainvoke(
+            input_data,
+            checkpointer_config
+        )
+
 super_visor = SuperVisor()
 
-# @tool
-# def count_five(user_question: str) -> CountFiveResponse:
-#     """
-#     Only if user asks for it, counts the number of occurrences of the digit '5' in a user's input.
-
-#     This tool analyzes a given string and determines:
-#     - Whether the digit '5' exists in the input (`hasFive`)
-#     - How many times it appears (`count`)
-#     """
-#     llm = ChatOpenAI(model=settings.OPENAI_MODEL, temperature=0)
-    
-#     count_five_prompt = ChatPromptTemplate.from_messages([
-#         (
-#             "system",
-#             """
-#             You are a helpful assistant that counts the number of occurrences of the digit '5'.
-#             Analyze the given text and return ONLY a number representing how many times the digit '5' appears.
-#             Return just the number, nothing else.
-#             """
-#         ),
-#         (
-#             "user",
-#             "Count the digit '5' in this text: {user_question}"
-#         ),
-#     ])
-    
-#     count_five_chain = count_five_prompt | llm | StrOutputParser()
-    
-#     # chain 실행하여 결과 얻기
-#     result = count_five_chain.invoke({"user_question": user_question})
-    
-#     # 결과 파싱
-#     try:
-#         count = int(result.strip())
-#         has_five = count > 0
-#     except ValueError:
-#         # LLM이 숫자를 반환하지 않은 경우 직접 카운트
-#         count = user_question.count('5')
-#         has_five = count > 0
-    
-#     # CountFiveResponse 형태로 리턴
-#     return {"hasFive": has_five, "count": count}
 
 
-# # Agent 생성 (함수 정의 후에 생성)
-# agent = create_react_agent(
-#     model=settings.OPENAI_MODEL,
-#     tools=[count_five],
-#     prompt=
-#     """
-#     Use the tools provided to you to answer the user's question.
-#     Answer in Korean.
-#     """,
-# )
-
-
-# def stream_agent(content: str):
-#     """
-#     에이전트에 메시지를 전송하고 스트리밍 응답을 받습니다.
-    
-#     Args:
-#         content: 사용자 질문
-        
-#     Yields:
-#         각 청크의 마지막 메시지
-#     """
-#     for chunk in agent.stream(
-#         {"messages": [HumanMessage(content=content)]}, 
-#         stream_mode="values"
-#     ):
-#         chunk['messages'][-1].pretty_print()
-#         yield chunk['messages'][-1]
-
-
-# async def astream_agent(content: str):
-#     """
-#     에이전트에 메시지를 전송하고 비동기 스트리밍 응답을 받습니다.
-    
-#     Args:
-#         content: 사용자 질문
-        
-#     Yields:
-#         각 청크의 마지막 메시지
-#     """
-#     async for chunk in agent.astream(
-#         {"messages": [HumanMessage(content=content)]}, 
-#         stream_mode="values"
-#     ):
-#         chunk['messages'][-1].pretty_print()
-#         yield chunk['messages'][-1]
-
-
-# def invoke_agent(content: str) -> Dict[str, Any]:
-#     """
-#     에이전트에 메시지를 전송하고 최종 응답을 받습니다.
-    
-#     Args:
-#         content: 사용자 질문
-        
-#     Returns:
-#         에이전트의 최종 응답
-#     """
-#     result = agent.invoke({"messages": [HumanMessage(content=content)]})
-#     return result
-
-
-# async def ainvoke_agent(content: str) -> Dict[str, Any]:
-#     """
-#     에이전트에 메시지를 전송하고 비동기로 최종 응답을 받습니다.
-    
-#     Args:
-#         content: 사용자 질문
-        
-#     Returns:
-#         에이전트의 최종 응답
-#     """
-#     result = await agent.ainvoke({"messages": [HumanMessage(content=content)]})
-#     return result
-
-
-# ======================================
-# 🚀 메인 실행 (터미널에서 직접 실행용)
-# ======================================
 async def main():
-    # import sys
-    
-    # Python 경로에 BE 디렉토리 추가 (상위의 상위 디렉토리)
-    # current_dir = os.path.dirname(os.path.abspath(__file__))
-    # print(f"Current Directory: {current_dir}")
-    # be_dir = os.path.dirname(os.path.dirname(current_dir))
-    # print(f"BE Directory: {be_dir}")
-    # if be_dir not in sys.path:
-        # sys.path.insert(0, be_dir)
-    
     print("=" * 60)
     print("🤖 LangGraph Agent - 대화형 모드")
     print("=" * 60)
     print("종료하려면 'quit', 'exit', 또는 'q'를 입력하세요.\n")
     
+    current_chatroom_id = 111
+    current_user_id = 123
+    current_team_id = 999 
+    current_api_tokens = {
+        "notion_token": "DUMMY_NOTION_TOKEN",
+        "jira_token": "DUMMY_JIRA_TOKEN"
+    }
+
     while True:
         try:
             # 사용자 입력 받기
@@ -297,14 +173,22 @@ async def main():
             if not user_input:
                 print("⚠️  질문을 입력해주세요.\n")
                 continue
-            
+        
             print("\n" + "-" * 60)
             print("🔄 에이전트 실행 중...\n")
+
+            config = AgentConfig(
+                    messages=[HumanMessage(content=user_input)],
+                    thread_id=current_chatroom_id,
+                    user_id=current_user_id,
+                    team_id=current_team_id,
+                    api_tokens=current_api_tokens
+                )
             
             # 스트리밍 방식으로 응답 출력
-            async for message in super_visor.astream([HumanMessage(content=user_input)]):
-                pass  # pretty_print()가 이미 함수 내부에서 실행됨
-            
+            async for message in super_visor.astream(config):
+                pass
+
             print("\n" + "-" * 60 + "\n")
             
         except KeyboardInterrupt:
