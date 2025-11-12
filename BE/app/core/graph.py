@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.core.config import settings
 import asyncio
 from langgraph.checkpoint.memory import InMemorySaver 
-import uuid
+from app.models.tokens import TokenSource
 
 class CountFiveResponse(BaseModel):
     hasFive: bool
@@ -68,15 +68,14 @@ class CustomAgentState(TypedDict):
     messages: Sequence[BaseMessage]
     user_id: int
     team_id: int
-    api_tokens: Dict[str, str]
+    api_tokens: Dict[TokenSource, str]
 
-# 메서드 호출용 설정(Config) 객체
 class AgentConfig(BaseModel):
     messages: List[BaseMessage]
     thread_id: int
     user_id: int
     team_id: int
-    api_tokens: Dict[str, str]
+    api_tokens: Dict[TokenSource, str]
 
 class SuperVisor:
     def __init__(self):
@@ -123,27 +122,25 @@ class SuperVisor:
             chunk['messages'][-1].pretty_print()
             yield chunk['messages'][-1] 
     
-    async def ainvoke(self, config: AgentConfig) -> Dict[str, Any]:
+    # async def ainvoke(self, config: AgentConfig) -> Dict[str, Any]:
         
-        # 1. 스키마와 일치하는 입력 딕셔너리
-        input_data = {
-            "messages": config.messages,
-            "user_id": config.user_id,
-            "team_id": config.team_id,
-            "api_tokens": config.api_tokens
-        }
+    #     # 1. 스키마와 일치하는 입력 딕셔너리
+    #     input_data = {
+    #         "messages": config.messages,
+    #         "user_id": config.user_id,
+    #         "team_id": config.team_id,
+    #         "api_tokens": config.api_tokens
+    #     }
         
-        # 2. Checkpointer Config
-        checkpointer_config = {"configurable": {"thread_id": config.thread_id}}
+    #     # 2. Checkpointer Config
+    #     checkpointer_config = {"configurable": {"thread_id": config.thread_id}}
 
-        return await self.agent.ainvoke(
-            input_data,
-            checkpointer_config
-        )
+    #     return await self.agent.ainvoke(
+    #         input_data,
+    #         checkpointer_config
+    #     )
 
 super_visor = SuperVisor()
-
-
 
 async def main():
     print("=" * 60)
@@ -155,8 +152,8 @@ async def main():
     current_user_id = 123
     current_team_id = 999 
     current_api_tokens = {
-        "notion_token": "DUMMY_NOTION_TOKEN",
-        "jira_token": "DUMMY_JIRA_TOKEN"
+        TokenSource.NOTION: "DUMMY_NOTION_TOKEN",
+        TokenSource.MATTERMOST: "DUMMY_MATTERMOST_TOKEN"
     }
 
     while True:

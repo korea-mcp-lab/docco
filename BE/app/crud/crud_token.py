@@ -1,7 +1,26 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.models.tokens import Token, TokenSource
+from typing import Dict, List
+from app.models.tokens import TokenSource
 
+async def get_tokens_by_team(
+    db: AsyncSession,
+    team_id: int
+) -> Dict[TokenSource, str]:
+    """팀 ID로 모든 토큰 조회"""
+    stmt = select(Token).where(Token.teamId == team_id)
+    result = await db.execute(stmt)
+    
+    all_tokens_list: List[Token] = result.scalars().all()
+    api_tokens_dict: Dict[TokenSource, str] = {}
+
+    for token_obj in all_tokens_list:
+        if token_obj.source and token_obj.api_token:
+            dict_key = token_obj.source
+            api_tokens_dict[dict_key] = token_obj.api_token
+
+    return api_tokens_dict
 
 async def get_token_by_team_and_source(
     db: AsyncSession,
