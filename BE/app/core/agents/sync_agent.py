@@ -96,7 +96,8 @@ async def setup_environment_node(state: SyncAgentState) -> SyncAgentState:
     try:
         async with AsyncSessionFactory() as db:
             # 간단한 쿼리로 연결 테스트
-            await db.execute(text("SELECT 1"))
+            result = await db.execute(text("SELECT 1"))
+            await db.commit()  # 명시적 커밋
         print(f"  ✅ 데이터베이스 연결 정상")
     except Exception as e:
         print(f"  ❌ 데이터베이스 연결 실패: {e}")
