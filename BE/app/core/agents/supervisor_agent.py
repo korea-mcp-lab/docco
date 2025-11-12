@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from langchain.chat_models.base import init_chat_model
-from app.utils.embeddings_pinecone import search_similar
+from app.core.agents.sync_utils.embeddings_pinecone import search_similar
 from app.core.config import settings
 
 _llm = None

@@ -4,7 +4,6 @@ from starlette.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sshtunnel import SSHTunnelForwarder
-from app.utils import embeddings_pinecone
 
 from app.api.v1.endpoints import auths, documents, teams, chats, docco
 from app.db.session import db_engine 
@@ -38,11 +37,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"❌ [SSH] 터널 연결 실패: {e}")
         raise
-
-
-    print("[STARTUP] Pinecone 인덱스 설정 중...")
-    await embeddings_pinecone.setup_pinecone_index()
-    print("[STARTUP] Pinecone 인덱스 준비 완료.")
 
     # DB 테이블 생성
     print("[STARTUP] 데이터베이스 테이블 생성 중...")

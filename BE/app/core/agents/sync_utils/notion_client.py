@@ -150,3 +150,4 @@ async def get_all_pages_metadata() -> List[Dict[str, Any]]:
     """기존 코드 호환용"""
     client = NotionClient()
     return await client.fetch_all_pages()
+

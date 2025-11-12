@@ -11,13 +11,14 @@ from langchain_core.tools import tool
 from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, START, END
+from sqlalchemy import text
 
 from app.core.config import settings
-from app.utils.notion_client import NotionClient
-from app.utils.document_client import classify_document, apply_technical_writing
-from app.utils.embeddings_pinecone import embed_and_store
 from app.db.session import AsyncSessionFactory
-from app.crud.crud_sync import save_notion_document
+from app.core.agents.sync_utils.notion_client import NotionClient
+from app.core.agents.sync_utils.document_client import classify_document, apply_technical_writing
+from app.core.agents.sync_utils.embeddings_pinecone import embed_and_store, setup_pinecone_index
+from app.core.agents.sync_utils.crud_sync import save_notion_document
 
 
 # =====================================
@@ -27,6 +28,7 @@ from app.crud.crud_sync import save_notion_document
 class SyncAgentState(TypedDict):
     """Notion 동기화 워크플로우 상태"""
     team_id: Optional[int]
+    start_time: Optional[str]  # 동기화 시작 시간 (ISO format)
     pages: List[Dict[str, Any]]  # Notion 페이지 목록
     synced_documents: List[Dict[str, Any]]  # 동기화된 문서 목록
     failed_documents: List[str]  # 실패한 문서 제목 목록
@@ -67,11 +69,85 @@ class SyncResult(BaseModel):
 # 🔧 노드 함수들
 # =====================================
 
+async def setup_environment_node(state: SyncAgentState) -> SyncAgentState:
+    """
+    Step 1: 환경 설정 및 리소스 초기화
+    """
+    print("🔧 [1/8] 환경 설정 및 초기화 시작...")
+    
+    # 1. 실행 시간 기록
+    start_time = datetime.now()
+    print(f"  🕐 동기화 시작 시간: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    
+    # 2. team_id 유효성 검증
+    team_id = state.get("team_id")
+    if not team_id:
+        print(f"  ❌ team_id가 없습니다. 동기화를 중단합니다.")
+        return {
+            **state,
+            "start_time": start_time.isoformat(),
+            "message": "❌ team_id가 필요합니다.",
+            "failed_documents": ["team_id 없음"]
+        }
+    print(f"  ✅ team_id 확인: {team_id}")
+    
+    # 3. DB 연결 확인
+    print(f"  🔍 데이터베이스 연결 확인 중...")
+    try:
+        async with AsyncSessionFactory() as db:
+            # 간단한 쿼리로 연결 테스트
+            await db.execute(text("SELECT 1"))
+        print(f"  ✅ 데이터베이스 연결 정상")
+    except Exception as e:
+        print(f"  ❌ 데이터베이스 연결 실패: {e}")
+        return {
+            **state,
+            "start_time": start_time.isoformat(),
+            "message": f"❌ 데이터베이스 연결 실패: {str(e)}",
+            "failed_documents": ["DB 연결 실패"]
+        }
+    
+    # 4. Pinecone 인덱스 미리 설정 (백그라운드 준비)
+    print(f"  ⚙️  Pinecone 인덱스 설정 시작... (team_id: {team_id})")
+    try:
+        await setup_pinecone_index(str(team_id))
+        print(f"  ✅ Pinecone 인덱스 준비 완료")
+    except Exception as e:
+        print(f"  ⚠️  Pinecone 인덱스 설정 경고: {e}")
+        # Pinecone 실패는 경고만 하고 계속 진행 (임베딩 단계에서 재시도)
+    
+    # 5. Notion API 키 확인
+    print(f"  🔍 Notion API 연결 확인 중...")
+    try:
+        notion = NotionClient()  # 초기화만으로 API 키 검증
+        print(f"  ✅ Notion API 연결 정상")
+    except Exception as e:
+        print(f"  ❌ Notion API 연결 실패: {e}")
+        return {
+            **state,
+            "start_time": start_time.isoformat(),
+            "message": f"❌ Notion API 연결 실패: {str(e)}",
+            "failed_documents": ["Notion 연결 실패"]
+        }
+    
+    # 6. 초기 상태 설정
+    print(f"✅ [1/8] 환경 설정 완료!")
+    
+    return {
+        **state,
+        "start_time": start_time.isoformat(),
+        "pages": [],
+        "synced_documents": [],
+        "failed_documents": [],
+        "message": ""
+    }
+
+
 async def fetch_notion_pages_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 1: Notion 페이지 목록 가져오기
+    Step 2: Notion 페이지 목록 가져오기
     """
-    print("📄 [1/7] Notion 페이지 목록 가져오기 시작...")
+    print("📄 [2/8] Notion 페이지 목록 가져오기 시작...")
     
     notion = NotionClient()
     all_pages = await notion.fetch_all_pages()
@@ -87,7 +163,7 @@ async def fetch_notion_pages_node(state: SyncAgentState) -> SyncAgentState:
         }
         pages.append(page)
     
-    print(f"✅ [1/7] 완료: {len(pages)}개 페이지 발견")
+    print(f"✅ [2/8] 완료: {len(pages)}개 페이지 발견")
     
     return {
         **state,
@@ -99,9 +175,9 @@ async def fetch_notion_pages_node(state: SyncAgentState) -> SyncAgentState:
 
 async def fetch_page_content_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 2: 각 페이지의 본문 가져오기
+    Step 3: 각 페이지의 본문 가져오기
     """
-    print(f"📝 [2/7] 페이지 본문 가져오기 시작... (총 {len(state['pages'])}개)")
+    print(f"📝 [3/8] 페이지 본문 가져오기 시작... (총 {len(state['pages'])}개)")
     
     notion_client = NotionClient()
     pages_with_content = []
@@ -117,7 +193,7 @@ async def fetch_page_content_node(state: SyncAgentState) -> SyncAgentState:
             print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:50]} - {str(e)}")
             state["failed_documents"].append(page["title"])
     
-    print(f"✅ [2/7] 완료: {len(pages_with_content)}개 페이지 본문 가져옴")
+    print(f"✅ [3/8] 완료: {len(pages_with_content)}개 페이지 본문 가져옴")
     
     return {
         **state,
@@ -127,9 +203,9 @@ async def fetch_page_content_node(state: SyncAgentState) -> SyncAgentState:
 
 async def classify_documents_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 3: 문서 분류
+    Step 4: 문서 분류
     """
-    print(f"🏷️  [3/7] 문서 분류 시작... (총 {len(state['pages'])}개)")
+    print(f"🏷️  [4/8] 문서 분류 시작... (총 {len(state['pages'])}개)")
     
     classified_pages = []
     
@@ -146,7 +222,7 @@ async def classify_documents_node(state: SyncAgentState) -> SyncAgentState:
             print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
             state["failed_documents"].append(page["title"])
     
-    print(f"✅ [3/7] 완료: {len(classified_pages)}개 문서 분류 완료")
+    print(f"✅ [4/8] 완료: {len(classified_pages)}개 문서 분류 완료")
     
     return {
         **state,
@@ -156,9 +232,9 @@ async def classify_documents_node(state: SyncAgentState) -> SyncAgentState:
 
 async def apply_technical_writing_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 4: Technical Writing 적용
+    Step 5: Technical Writing 적용
     """
-    print(f"✍️  [4/7] Technical Writing 적용 시작... (총 {len(state['pages'])}개)")
+    print(f"✍️  [5/8] Technical Writing 적용 시작... (총 {len(state['pages'])}개)")
     
     enhanced_pages = []
     
@@ -175,7 +251,7 @@ async def apply_technical_writing_node(state: SyncAgentState) -> SyncAgentState:
             print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
             state["failed_documents"].append(page["title"])
     
-    print(f"✅ [4/7] 완료: {len(enhanced_pages)}개 문서 개선 완료")
+    print(f"✅ [5/8] 완료: {len(enhanced_pages)}개 문서 개선 완료")
     
     return {
         **state,
@@ -185,9 +261,9 @@ async def apply_technical_writing_node(state: SyncAgentState) -> SyncAgentState:
 
 async def save_to_mysql_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 5: MySQL에 저장
+    Step 6: MySQL에 저장
     """
-    print(f"💾 [5/7] MySQL 저장 시작... (총 {len(state['pages'])}개)")
+    print(f"💾 [6/8] MySQL 저장 시작... (총 {len(state['pages'])}개)")
     
     async with AsyncSessionFactory() as db:
         for idx, page in enumerate(state["pages"], 1):
@@ -216,23 +292,29 @@ async def save_to_mysql_node(state: SyncAgentState) -> SyncAgentState:
                 state["failed_documents"].append(page["title"])
     
     saved_count = len([p for p in state["pages"] if "document_id" in p])
-    print(f"✅ [5/7] 완료: {saved_count}개 문서 MySQL 저장 완료")
+    print(f"✅ [6/8] 완료: {saved_count}개 문서 MySQL 저장 완료")
     
     return state
 
 
 async def embed_to_pinecone_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 6: Pinecone에 임베딩 저장
+    Step 7: Pinecone에 임베딩 저장
     """
     pages_to_embed = [p for p in state["pages"] if "document_id" in p]
-    print(f"🔍 [6/7] Pinecone 임베딩 시작... (총 {len(pages_to_embed)}개)")
+    print(f"🔍 [7/8] Pinecone 임베딩 시작... (총 {len(pages_to_embed)}개)")
     
     # team_id 가져오기
     team_id = state.get("team_id")
     if not team_id:
-        team_id = 99
-        print(f"⚠️ team_id가 없습니다. 기본값 {team_id}로 임베딩을 진행합니다.")
+        print(f"❌ [7/8] team_id가 없습니다. 임베딩을 건너뜁니다.")
+        # 모든 페이지를 실패 처리
+        for page in pages_to_embed:
+            state["failed_documents"].append(page["title"])
+        return state
+    
+    # Pinecone 인덱스 확인 (1번 노드에서 이미 설정됨, 캐시에서 즉시 반환)
+    await setup_pinecone_index(str(team_id))
     
     idx = 0
     for page in state["pages"]:
@@ -273,16 +355,16 @@ async def embed_to_pinecone_node(state: SyncAgentState) -> SyncAgentState:
             print(f"  ✗ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} - {str(e)}")
             state["failed_documents"].append(page["title"])
     
-    print(f"✅ [6/7] 완료: {len(state['synced_documents'])}개 문서 임베딩 완료")
+    print(f"✅ [7/8] 완료: {len(state['synced_documents'])}개 문서 임베딩 완료")
     
     return state
 
 
 async def generate_result_message_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 7: 최종 결과 메시지 생성
+    Step 8: 최종 결과 메시지 생성
     """
-    print(f"📝 [7/7] 결과 메시지 생성 중...")
+    print(f"📝 [8/8] 결과 메시지 생성 중...")
     
     synced_docs = state["synced_documents"]
     failed_docs = state["failed_documents"]
@@ -305,7 +387,7 @@ async def generate_result_message_node(state: SyncAgentState) -> SyncAgentState:
         if len(unique_failed) > 5:
             result_msg += f" 외 {len(unique_failed) - 5}개"
     
-    print(f"✅ [7/7] 완료!")
+    print(f"✅ [8/8] 완료!")
     print(f"\n{'='*60}")
     print(f"🎉 전체 동기화 완료: 성공 {len(synced_docs)}개, 실패 {len(failed_docs)}개")
     print(f"{'='*60}\n")
@@ -326,7 +408,8 @@ def create_sync_graph() -> StateGraph:
     # 그래프 빌더 초기화
     graph_builder = StateGraph(SyncAgentState)
     
-    # 노드 추가
+    # 노드 추가 (8단계)
+    graph_builder.add_node("setup", setup_environment_node)
     graph_builder.add_node("fetch_pages", fetch_notion_pages_node)
     graph_builder.add_node("fetch_content", fetch_page_content_node)
     graph_builder.add_node("classify", classify_documents_node)
@@ -336,7 +419,8 @@ def create_sync_graph() -> StateGraph:
     graph_builder.add_node("generate_result", generate_result_message_node)
     
     # 엣지 연결 (실행 순서 정의)
-    graph_builder.add_edge(START, "fetch_pages")
+    graph_builder.add_edge(START, "setup")
+    graph_builder.add_edge("setup", "fetch_pages")
     graph_builder.add_edge("fetch_pages", "fetch_content")
     graph_builder.add_edge("fetch_content", "classify")
     graph_builder.add_edge("classify", "apply_tw")
