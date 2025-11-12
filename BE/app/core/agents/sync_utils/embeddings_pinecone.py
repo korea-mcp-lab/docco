@@ -74,6 +74,9 @@ def get_embeddings_client() -> UpstageEmbeddings:
     """Upstage Embeddings 클라이언트를 가져옵니다 (없으면 생성)."""
     global _embeddings_client
     if _embeddings_client is None:
+        if not settings.UPSTAGE_API_KEY:
+            raise ValueError("❌ UPSTAGE_API_KEY 환경 변수가 설정되지 않았습니다.")
+        
         print("🔵 [INIT] Upstage Embeddings 클라이언트 초기화...")
         _embeddings_client = UpstageEmbeddings(
             model="solar-embedding-1-large",
@@ -212,14 +215,22 @@ async def embed_and_store(doc: Dict, team_id: str):
         doc: 저장할 문서 정보
         team_id: 팀 ID (인덱스 선택에 사용)
     """
-    # 인덱스 초기화 (없으면 생성)
-    await setup_pinecone_index(team_id)
-    
-    embeddings = get_embeddings_client()
-    index = get_pinecone_index(team_id)
-    index_name = f"team-{team_id}"
-
     title = doc.get("title", "Untitled")
+    
+    try:
+        # 인덱스 초기화 (없으면 생성)
+        await setup_pinecone_index(team_id)
+        
+        embeddings = get_embeddings_client()
+        index = get_pinecone_index(team_id)
+        index_name = f"team-{team_id}"
+    except ValueError as e:
+        print(f"❌ [SKIP] '{title}' - {str(e)}")
+        return None
+    except Exception as e:
+        print(f"❌ [SKIP] '{title}' - 초기화 실패: {str(e)}")
+        return None
+    
     category = doc.get("category", "미분류")
     text = doc.get("content", "")
     url = doc.get("source_url", "")
@@ -352,3 +363,4 @@ async def check_index_status(team_id: str):
     count = stats.get("total_vector_count", 0)
     print(f"📊 현재 저장된 벡터 수: {count}")
     return stats
+

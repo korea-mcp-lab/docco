@@ -1,7 +1,7 @@
 from typing import Dict, Any, List
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import AIMessage
-from app.utils.embeddings_pinecone import search_similar
+from app.core.agents.sync_utils.embeddings_pinecone import search_similar
 from langchain.chat_models.base import init_chat_model
 from app.core.config import settings
 import asyncio
