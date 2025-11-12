@@ -13,9 +13,11 @@ from app.core.config import settings
 # ⚙️ 환경 설정 및 경로 설정
 # =====================================
 
-# 현재 파일의 디렉토리 기준으로 프로젝트 루트 찾기
-BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent  # BE/ 디렉토리
-PROMPTS_DIR = BASE_DIR / "app" / "core" / "prompts"
+# 현재 파일의 디렉토리 기준으로 경로 찾기
+# __file__: app/core/agents/sync_utils/document_client.py
+# .parent.parent.parent → app/core/agents/sync_utils → agents → core → app
+BASE_DIR = Path(__file__).resolve().parent.parent.parent  # app/ 디렉토리
+PROMPTS_DIR = BASE_DIR / "prompts"
 
 _document_classify_llm = None
 _technical_writing_llm = None
