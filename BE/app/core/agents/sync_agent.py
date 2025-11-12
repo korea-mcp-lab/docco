@@ -228,6 +228,12 @@ async def embed_to_pinecone_node(state: SyncAgentState) -> SyncAgentState:
     pages_to_embed = [p for p in state["pages"] if "document_id" in p]
     print(f"🔍 [6/7] Pinecone 임베딩 시작... (총 {len(pages_to_embed)}개)")
     
+    # team_id 가져오기
+    team_id = state.get("team_id")
+    if not team_id:
+        team_id = 99
+        print(f"⚠️ team_id가 없습니다. 기본값 {team_id}로 임베딩을 진행합니다.")
+    
     idx = 0
     for page in state["pages"]:
         if "document_id" not in page:
@@ -235,18 +241,19 @@ async def embed_to_pinecone_node(state: SyncAgentState) -> SyncAgentState:
         
         idx += 1
         try:
-            # Pinecone 임베딩
             embed_data = {
                 "page_id": page["page_id"],
                 "title": page["title"],
-                "doc_type": page["doc_type"],
-                "summary": page.get("enhanced_content", page["content"]),
-                "source": "notion",
-                "last_edited_time": page["last_edited_time"],
-                "url": page["url"]
+                "category": page["doc_type"],
+                "content": page.get("enhanced_content", page["content"]),
+                "source_type": "notion",
+                "source_updated_at": page["last_edited_time"],
+                "source_url": page["url"]
             }
             
-            embed_result = await embed_and_store(embed_data)
+            # team_id 전달
+            embed_result = await embed_and_store(embed_data, team_id=str(team_id))
+            
             if embed_result:
                 page["chunks"] = embed_result.get("chunks", 0)
                 
