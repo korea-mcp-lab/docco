@@ -176,23 +176,46 @@ async def fetch_notion_pages_node(state: SyncAgentState) -> SyncAgentState:
 
 async def fetch_page_content_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 3: 각 페이지의 본문 가져오기
+    Step 3: 각 페이지의 본문 가져오기 (병렬 처리)
     """
     print(f"📝 [3/8] 페이지 본문 가져오기 시작... (총 {len(state['pages'])}개)")
     
     notion_client = NotionClient()
     pages_with_content = []
     
-    for idx, page in enumerate(state["pages"], 1):
-        try:
-            content = await notion_client.fetch_page_content(page["page_id"])
-            if content.strip():
-                page["content"] = content
-                pages_with_content.append(page)
-                print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:50]}")
-        except Exception as e:
-            print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:50]} - {str(e)}")
-            state["failed_documents"].append(page["title"])
+    # API 제한을 고려한 동시성 제어 (최대 10개 동시 요청)
+    semaphore = asyncio.Semaphore(10)
+    
+    async def fetch_single_page(page: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+        """단일 페이지 본문 가져오기 (semaphore로 제한)"""
+        async with semaphore:
+            try:
+                content = await notion_client.fetch_page_content(page["page_id"])
+                if content.strip():
+                    page["content"] = content
+                    print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:50]}")
+                    return page
+                else:
+                    print(f"  ⚠ [{idx}/{len(state['pages'])}] {page['title'][:50]} - 내용 없음")
+                    return None
+            except Exception as e:
+                print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:50]} - {str(e)}")
+                state["failed_documents"].append(page["title"])
+                return None
+    
+    # 모든 페이지를 병렬로 처리
+    tasks = [
+        fetch_single_page(page, idx + 1)
+        for idx, page in enumerate(state["pages"])
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # 성공한 결과만 수집
+    for result in results:
+        if isinstance(result, dict) and result:
+            pages_with_content.append(result)
+        elif isinstance(result, Exception):
+            print(f"  ✗ 예외 발생: {result}")
     
     print(f"✅ [3/8] 완료: {len(pages_with_content)}개 페이지 본문 가져옴")
     
@@ -204,24 +227,44 @@ async def fetch_page_content_node(state: SyncAgentState) -> SyncAgentState:
 
 async def classify_documents_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 4: 문서 분류
+    Step 4: 문서 분류 (병렬 처리)
     """
     print(f"🏷️  [4/8] 문서 분류 시작... (총 {len(state['pages'])}개)")
     
     classified_pages = []
     
-    for idx, page in enumerate(state["pages"], 1):
-        try:
-            # 문서 분류
-            classify_result = await asyncio.to_thread(
-                classify_document, {"text": page["content"], "file_path": page["title"]}
-            )
-            page["doc_type"] = classify_result.get("doc_type", "미분류")
-            classified_pages.append(page)
-            print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:40]} → {page['doc_type']}")
-        except Exception as e:
-            print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
-            state["failed_documents"].append(page["title"])
+    # API 제한을 고려한 동시성 제어 (최대 5개 동시 요청)
+    semaphore = asyncio.Semaphore(5)
+    
+    async def classify_single_document(page: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+        """단일 문서 분류 (semaphore로 제한)"""
+        async with semaphore:
+            try:
+                # 문서 분류
+                classify_result = await asyncio.to_thread(
+                    classify_document, {"text": page["content"], "file_path": page["title"]}
+                )
+                page["doc_type"] = classify_result.get("doc_type", "미분류")
+                print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:40]} → {page['doc_type']}")
+                return page
+            except Exception as e:
+                print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
+                state["failed_documents"].append(page["title"])
+                return None
+    
+    # 모든 문서를 병렬로 분류
+    tasks = [
+        classify_single_document(page, idx + 1)
+        for idx, page in enumerate(state["pages"])
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # 성공한 결과만 수집
+    for result in results:
+        if isinstance(result, dict) and result:
+            classified_pages.append(result)
+        elif isinstance(result, Exception):
+            print(f"  ✗ 예외 발생: {result}")
     
     print(f"✅ [4/8] 완료: {len(classified_pages)}개 문서 분류 완료")
     
@@ -233,24 +276,44 @@ async def classify_documents_node(state: SyncAgentState) -> SyncAgentState:
 
 async def apply_technical_writing_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 5: Technical Writing 적용
+    Step 5: Technical Writing 적용 (병렬 처리)
     """
     print(f"✍️  [5/8] Technical Writing 적용 시작... (총 {len(state['pages'])}개)")
     
     enhanced_pages = []
     
-    for idx, page in enumerate(state["pages"], 1):
-        try:
-            # Technical Writing 적용
-            enhanced_content = await asyncio.to_thread(
-                apply_technical_writing, page["content"], page["doc_type"], page["title"]
-            )
-            page["enhanced_content"] = enhanced_content
-            enhanced_pages.append(page)
-            print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:40]}")
-        except Exception as e:
-            print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
-            state["failed_documents"].append(page["title"])
+    # API 제한을 고려한 동시성 제어 (최대 5개 동시 요청)
+    semaphore = asyncio.Semaphore(5)
+    
+    async def apply_tw_single_document(page: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+        """단일 문서에 Technical Writing 적용 (semaphore로 제한)"""
+        async with semaphore:
+            try:
+                # Technical Writing 적용
+                enhanced_content = await asyncio.to_thread(
+                    apply_technical_writing, page["content"], page["doc_type"], page["title"]
+                )
+                page["enhanced_content"] = enhanced_content
+                print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:40]}")
+                return page
+            except Exception as e:
+                print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
+                state["failed_documents"].append(page["title"])
+                return None
+    
+    # 모든 문서를 병렬로 처리
+    tasks = [
+        apply_tw_single_document(page, idx + 1)
+        for idx, page in enumerate(state["pages"])
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # 성공한 결과만 수집
+    for result in results:
+        if isinstance(result, dict) and result:
+            enhanced_pages.append(result)
+        elif isinstance(result, Exception):
+            print(f"  ✗ 예외 발생: {result}")
     
     print(f"✅ [5/8] 완료: {len(enhanced_pages)}개 문서 개선 완료")
     
@@ -262,37 +325,62 @@ async def apply_technical_writing_node(state: SyncAgentState) -> SyncAgentState:
 
 async def save_to_mysql_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 6: MySQL에 저장
+    Step 6: MySQL에 저장 (병렬 처리)
     """
     print(f"💾 [6/8] MySQL 저장 시작... (총 {len(state['pages'])}개)")
     
-    async with AsyncSessionFactory() as db:
-        for idx, page in enumerate(state["pages"], 1):
+    # 동시성 제어 (최대 10개 동시 저장)
+    semaphore = asyncio.Semaphore(10)
+    
+    async def save_single_document(page: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+        """단일 문서 저장 (semaphore로 제한)"""
+        async with semaphore:
             try:
-                # MySQL 저장
-                saved_doc = await save_notion_document(
-                    db=db,
-                    page_id=page["page_id"],
-                    title=page["title"],
-                    content=page.get("enhanced_content", page["content"]),
-                    doc_type=page["doc_type"],
-                    url=page["url"],
-                    last_edited_time=page["last_edited_time"],
-                    team_id=state.get("team_id")
-                )
-                
-                if saved_doc:
-                    page["document_id"] = saved_doc.id
-                    print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:40]} → ID:{saved_doc.id}")
-                else:
-                    print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - 저장 실패")
-                    state["failed_documents"].append(page["title"])
+                async with AsyncSessionFactory() as db:
+                    # MySQL 저장
+                    saved_doc = await save_notion_document(
+                        db=db,
+                        page_id=page["page_id"],
+                        title=page["title"],
+                        content=page.get("enhanced_content", page["content"]),
+                        doc_type=page["doc_type"],
+                        url=page["url"],
+                        last_edited_time=page["last_edited_time"],
+                        team_id=state.get("team_id")
+                    )
                     
+                    if saved_doc:
+                        page["document_id"] = saved_doc.id
+                        print(f"  ✓ [{idx}/{len(state['pages'])}] {page['title'][:40]} → ID:{saved_doc.id}")
+                        return page
+                    else:
+                        print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - 저장 실패")
+                        state["failed_documents"].append(page["title"])
+                        return None
             except Exception as e:
                 print(f"  ✗ [{idx}/{len(state['pages'])}] {page['title'][:40]} - {str(e)}")
                 state["failed_documents"].append(page["title"])
+                return None
     
-    saved_count = len([p for p in state["pages"] if "document_id" in p])
+    # 모든 문서를 병렬로 저장
+    tasks = [
+        save_single_document(page, idx + 1)
+        for idx, page in enumerate(state["pages"])
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # 성공한 결과만 수집
+    saved_pages = []
+    for result in results:
+        if isinstance(result, dict) and result:
+            saved_pages.append(result)
+        elif isinstance(result, Exception):
+            print(f"  ✗ 예외 발생: {result}")
+    
+    # state 업데이트
+    state["pages"] = saved_pages
+    
+    saved_count = len([p for p in saved_pages if "document_id" in p])
     print(f"✅ [6/8] 완료: {saved_count}개 문서 MySQL 저장 완료")
     
     return state
@@ -300,7 +388,7 @@ async def save_to_mysql_node(state: SyncAgentState) -> SyncAgentState:
 
 async def embed_to_pinecone_node(state: SyncAgentState) -> SyncAgentState:
     """
-    Step 7: Pinecone에 임베딩 저장
+    Step 7: Pinecone에 임베딩 저장 (병렬 처리)
     """
     pages_to_embed = [p for p in state["pages"] if "document_id" in p]
     print(f"🔍 [7/8] Pinecone 임베딩 시작... (총 {len(pages_to_embed)}개)")
@@ -317,44 +405,61 @@ async def embed_to_pinecone_node(state: SyncAgentState) -> SyncAgentState:
     # Pinecone 인덱스 확인 (1번 노드에서 이미 설정됨, 캐시에서 즉시 반환)
     await setup_pinecone_index(str(team_id))
     
-    idx = 0
-    for page in state["pages"]:
-        if "document_id" not in page:
-            continue
-        
-        idx += 1
-        try:
-            embed_data = {
-                "page_id": page["page_id"],
-                "title": page["title"],
-                "category": page["doc_type"],
-                "content": page.get("enhanced_content", page["content"]),
-                "source_type": "notion",
-                "source_updated_at": page["last_edited_time"],
-                "source_url": page["url"]
-            }
-            
-            # team_id 전달
-            embed_result = await embed_and_store(embed_data, team_id=str(team_id))
-            
-            if embed_result:
-                page["chunks"] = embed_result.get("chunks", 0)
-                
-                # 동기화 성공 문서 목록에 추가
-                state["synced_documents"].append({
+    # API 제한을 고려한 동시성 제어 (최대 5개 동시 임베딩)
+    semaphore = asyncio.Semaphore(5)
+    
+    async def embed_single_document(page: Dict[str, Any], idx: int) -> Optional[Dict[str, Any]]:
+        """단일 문서 임베딩 (semaphore로 제한)"""
+        async with semaphore:
+            try:
+                embed_data = {
+                    "page_id": page["page_id"],
                     "title": page["title"],
-                    "doc_type": page["doc_type"],
-                    "chunks": page["chunks"],
-                    "document_id": page["document_id"]
-                })
-                print(f"  ✓ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} → {page['chunks']} 청크")
-            else:
-                print(f"  ✗ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} - 임베딩 실패")
-                state["failed_documents"].append(page["title"])
+                    "category": page["doc_type"],
+                    "content": page.get("enhanced_content", page["content"]),
+                    "source_type": "notion",
+                    "source_updated_at": page["last_edited_time"],
+                    "source_url": page["url"]
+                }
                 
-        except Exception as e:
-            print(f"  ✗ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} - {str(e)}")
-            state["failed_documents"].append(page["title"])
+                # team_id 전달
+                embed_result = await embed_and_store(embed_data, team_id=str(team_id))
+                
+                if embed_result:
+                    page["chunks"] = embed_result.get("chunks", 0)
+                    print(f"  ✓ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} → {page['chunks']} 청크")
+                    return page
+                else:
+                    print(f"  ✗ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} - 임베딩 실패")
+                    state["failed_documents"].append(page["title"])
+                    return None
+                    
+            except Exception as e:
+                print(f"  ✗ [{idx}/{len(pages_to_embed)}] {page['title'][:40]} - {str(e)}")
+                state["failed_documents"].append(page["title"])
+                return None
+    
+    # 모든 문서를 병렬로 임베딩
+    tasks = [
+        embed_single_document(page, idx + 1)
+        for idx, page in enumerate(pages_to_embed)
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # 성공한 결과만 수집 및 동기화 성공 문서 목록에 추가
+    embedded_pages = []
+    for result in results:
+        if isinstance(result, dict) and result:
+            embedded_pages.append(result)
+            # 동기화 성공 문서 목록에 추가
+            state["synced_documents"].append({
+                "title": result["title"],
+                "doc_type": result["doc_type"],
+                "chunks": result.get("chunks", 0),
+                "document_id": result["document_id"]
+            })
+        elif isinstance(result, Exception):
+            print(f"  ✗ 예외 발생: {result}")
     
     print(f"✅ [7/8] 완료: {len(state['synced_documents'])}개 문서 임베딩 완료")
     
