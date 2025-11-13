@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from 'react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import { getTypeIcon, getTypeName } from '../../utils/documentUtils';
-import { getChatMessages, sendChatMessage, createChatRoom, type ChatMessage } from '../../api/chats';
+import { getChatMessages, sendChatMessage, createChatRoom, streamChatMessages, type ChatMessage } from '../../api/chats';
 import { formatTimeAgo } from '../../utils/dateFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 import NewChatModal from './NewChatModal';
@@ -32,7 +32,10 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
   const [isLoading, setIsLoading] = useState(false);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [sseMessages, setSseMessages] = useState<string[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
   const { teamId } = useParams();
   const navigate = useNavigate();
 
@@ -48,9 +51,44 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     // 선택된 채팅에 따라 메시지 로드
     if (selectedChatId) {
       loadChatMessages(selectedChatId);
+      
+      // SSE 연결 시작
+      console.log('🔌 SSE 연결 시작 - 채팅방 ID:', selectedChatId);
+      setSseConnected(true);
+      setSseMessages([]); // 메시지 초기화
+      
+      const eventSource = streamChatMessages(
+        Number(selectedChatId),
+        (message) => {
+          console.log('📨 SSE 메시지 수신:', message);
+          setSseMessages(prev => [...prev, message]);
+        },
+        (error) => {
+          console.error('❌ SSE 에러:', error);
+          setSseConnected(false);
+        },
+        () => {
+          console.log('✅ SSE 스트림 완료');
+          setSseConnected(false);
+        }
+      );
+      
+      eventSourceRef.current = eventSource;
+      
+      // 클린업: 컴포넌트 언마운트 시 또는 채팅방 변경 시 연결 종료
+      return () => {
+        console.log('🔌 SSE 연결 종료');
+        if (eventSourceRef.current) {
+          eventSourceRef.current.close();
+          eventSourceRef.current = null;
+        }
+        setSseConnected(false);
+      };
     } else {
       // 새 채팅 시작
       setMessages([]);
+      setSseMessages([]);
+      setSseConnected(false);
     }
   }, [selectedChatId]);
 
@@ -150,11 +188,36 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     <div className="h-full flex flex-col">
       {/* 채팅 헤더 */}
       <div className="px-6 py-4 border-b border-gray-200 bg-white">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">AI 어시스턴트</h1>
-          <p className="text-gray-600 mt-1">프로젝트에 대해 궁금한 모든 것을 질문하고 정확한 답변을 받아보세요</p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">AI 어시스턴트</h1>
+            <p className="text-gray-600 mt-1">프로젝트에 대해 궁금한 모든 것을 질문하고 정확한 답변을 받아보세요</p>
+          </div>
+          {sseConnected && (
+            <div className="flex items-center space-x-2 text-sm text-green-600">
+              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+              <span>실시간 연결됨</span>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* SSE 메시지 디버깅 영역 */}
+      {sseMessages.length > 0 && (
+        <div className="px-6 py-4 bg-blue-50 border-b border-blue-200">
+          <h3 className="text-sm font-semibold text-blue-900 mb-2">
+            🔍 SSE 실시간 메시지 수신 (총 {sseMessages.length}개)
+          </h3>
+          <div className="space-y-1 max-h-40 overflow-y-auto">
+            {sseMessages.map((msg, idx) => (
+              <div key={idx} className="text-xs font-mono bg-white p-2 rounded border border-blue-200">
+                <span className="text-gray-500 mr-2">#{idx + 1}</span>
+                {msg}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 메시지 영역 */}
       <div className="flex-1 overflow-y-auto p-6">

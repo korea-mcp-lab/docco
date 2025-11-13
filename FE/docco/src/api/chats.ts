@@ -88,6 +88,50 @@ export const sendChatMessage = async (
   }
 };
 
+// SSE 스트림 메시지 수신 (실시간)
+export const streamChatMessages = (
+  chatRoomId: number,
+  onMessage: (message: string) => void,
+  onError?: (error: Event) => void,
+  onComplete?: () => void
+): EventSource => {
+  const token = localStorage.getItem('access_token');
+  const baseURL = apiClient.defaults.baseURL || '';
+  
+  // SSE는 EventSource를 사용하며, URL에 토큰을 쿼리 파라미터로 전달
+  const url = `${baseURL}/api/v1/chats/stream/${chatRoomId}/messages?token=${token}`;
+  
+  console.log('🔌 SSE 연결 시작:', url);
+  console.log('🔑 토큰:', token ? '있음' : '없음');
+  
+  const eventSource = new EventSource(url);
+  
+  eventSource.onmessage = (event) => {
+    console.log('📨 SSE 메시지 수신:', event.data);
+    onMessage(event.data);
+  };
+  
+  eventSource.onerror = (error) => {
+    console.error('❌ SSE 에러:', error);
+    if (onError) {
+      onError(error);
+    }
+    // 에러 발생 시 연결 종료
+    eventSource.close();
+  };
+  
+  // 스트림 완료 이벤트 처리 (서버에서 'done' 이벤트를 보낼 경우)
+  eventSource.addEventListener('done', () => {
+    console.log('✅ SSE 스트림 완료');
+    if (onComplete) {
+      onComplete();
+    }
+    eventSource.close();
+  });
+  
+  return eventSource;
+};
+
 // 새 채팅방 생성 요청 인터페이스
 export interface CreateChatRoomRequest {
   team_id: number;

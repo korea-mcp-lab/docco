@@ -5,7 +5,7 @@ import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
 import { getServiceInfo } from '../utils/serviceUtils';
-import { getTeamById, leaveTeam, updateTeam, getTeamToken, saveTeamToken } from '../api/teams';
+import { getTeamById, leaveTeam, updateTeam, getTeamToken, saveTeamToken, updateTeamInviteUrl } from '../api/teams';
 import type { TeamMember, TokenSource } from '../api/teams';
 import { formatDateKorean } from '../utils/dateFormat';
 
@@ -125,6 +125,29 @@ export default function TeamSettingsPage() {
   const handleCopyInviteUrl = () => {
     navigator.clipboard.writeText(teamData.inviteCode);
     alert('초대 URL이 복사되었습니다!');
+  };
+
+  // 초대 URL 재발급 핸들러
+  const handleRegenerateInviteUrl = async () => {
+    if (!teamId) return;
+
+    const confirmed = window.confirm(
+      '초대 URL을 새로 발급하시겠습니까?\n기존 URL은 만료되며, 새 URL로만 팀에 가입할 수 있습니다.'
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const newInviteUrl = await updateTeamInviteUrl(Number(teamId));
+      setTeamData({
+        ...teamData,
+        inviteCode: newInviteUrl
+      });
+      alert('새로운 초대 URL이 발급되었습니다.');
+    } catch (error) {
+      console.error('초대 URL 재발급 실패:', error);
+      alert('초대 URL 재발급에 실패했습니다. 다시 시도해주세요.');
+    }
   };
 
   // 외부 서비스 통합 상태
@@ -440,10 +463,20 @@ export default function TeamSettingsPage() {
                   <i className="ri-file-copy-line mr-2"></i>
                   복사
                 </Button>
+                <Button 
+                  size="md" 
+                  variant="outline"
+                  onClick={handleRegenerateInviteUrl} 
+                  className="flex-shrink-0"
+                  disabled={!teamData.inviteCode}
+                >
+                  <i className="ri-refresh-line mr-2"></i>
+                  재발급
+                </Button>
               </div>
               <p className="text-xs text-gray-600 mt-3">
                 <i className="ri-information-line mr-1"></i>
-                복사 버튼을 눌러 팀원들에게 초대 URL을 공유하세요
+                초대 URL은 24시간 후 만료됩니다. 만료된 경우 재발급 버튼을 눌러 새로운 URL을 생성하세요.
               </p>
             </div>
 
