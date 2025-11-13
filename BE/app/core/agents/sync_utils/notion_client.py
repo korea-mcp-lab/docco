@@ -13,8 +13,7 @@ from app.core.config import settings
 class NotionClient:
     """Notion API 클라이언트"""
     
-    def __init__(self):
-        api_key = settings.NOTION_API_KEY
+    def __init__(self, api_key: Optional[str] = None):
         if not api_key:
             raise RuntimeError("❌ NOTION_API_KEY 환경 변수가 설정되지 않았습니다.")
         self.client = AsyncClient(auth=api_key)

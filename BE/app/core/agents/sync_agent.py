@@ -13,6 +13,9 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, START, END
 from sqlalchemy import text
 
+from langchain_core.runnables import RunnableConfig 
+from app.models.tokens import TokenSource
+
 from app.core.config import settings
 from app.db.session import AsyncSessionFactory
 from app.core.agents.sync_utils.notion_client import NotionClient
@@ -28,6 +31,8 @@ from app.core.agents.sync_utils.crud_sync import save_notion_document
 class SyncAgentState(TypedDict):
     """Notion 동기화 워크플로우 상태"""
     team_id: Optional[int]
+    api_tokens: Dict[TokenSource, str]  # API 토큰 딕셔너리
+    notion_api_key: Optional[str] # 추출된 Notion API 키
     start_time: Optional[str]  # 동기화 시작 시간 (ISO format)
     pages: List[Dict[str, Any]]  # Notion 페이지 목록
     synced_documents: List[Dict[str, Any]]  # 동기화된 문서 목록
@@ -119,8 +124,21 @@ async def setup_environment_node(state: SyncAgentState) -> SyncAgentState:
     
     # 5. Notion API 키 확인
     print(f"  🔍 Notion API 연결 확인 중...")
+
+    api_tokens = state.get("api_tokens", {})
+    notion_api_key = api_tokens.get(TokenSource.NOTION)
+
+    if not notion_api_key:
+        print(f" 	❌ Notion API 키가 없습니다. (team_id: {team_id})")
+        return {
+            **state,
+            "start_time": start_time.isoformat(),
+            "message": f"❌ Notion API 키가 없습니다.",
+            "failed_documents": ["Notion API 키 없음"]
+        }
+    
     try:
-        notion = NotionClient()  # 초기화만으로 API 키 검증
+        notion = NotionClient(api_key=notion_api_key)  # 초기화만으로 API 키 검증
         print(f"  ✅ Notion API 연결 정상")
     except Exception as e:
         print(f"  ❌ Notion API 연결 실패: {e}")
@@ -137,6 +155,7 @@ async def setup_environment_node(state: SyncAgentState) -> SyncAgentState:
     return {
         **state,
         "start_time": start_time.isoformat(),
+        "notion_api_key": notion_api_key,
         "pages": [],
         "synced_documents": [],
         "failed_documents": [],
@@ -150,7 +169,8 @@ async def fetch_notion_pages_node(state: SyncAgentState) -> SyncAgentState:
     """
     print("📄 [2/8] Notion 페이지 목록 가져오기 시작...")
     
-    notion = NotionClient()
+    notion_api_key = state.get("notion_api_key")
+    notion = NotionClient(api_key=notion_api_key)
     all_pages = await notion.fetch_all_pages()
     
     pages = []
@@ -180,7 +200,9 @@ async def fetch_page_content_node(state: SyncAgentState) -> SyncAgentState:
     """
     print(f"📝 [3/8] 페이지 본문 가져오기 시작... (총 {len(state['pages'])}개)")
     
-    notion_client = NotionClient()
+    notion_api_key = state.get("notion_api_key")
+    notion_client = NotionClient(api_key=notion_api_key)
+
     pages_with_content = []
     
     for idx, page in enumerate(state["pages"], 1):
@@ -443,17 +465,21 @@ sync_graph = create_sync_graph()
 # =====================================
 
 @tool
-async def sync_notion_to_database(team_id: Optional[int] = None) -> dict:
+async def sync_notion_to_database(config: RunnableConfig) -> dict:
     """
     Notion 워크스페이스의 모든 페이지를 가져와서 분류하고, 
     Technical Writing을 적용한 후 MySQL과 Pinecone에 저장합니다.
     
     Args:
-        team_id: 팀 ID (옵션)
+        config: RunnableConfig (시스템에 의해 자동으로 주입됨)
     
     Returns:
         dict: 동기화 결과 (성공/실패 개수, 문서 목록, 메시지 등)
     """
+    run_config = config.get("configurable", {})
+    team_id = run_config.get("team_id")
+    api_tokens = run_config.get("api_tokens", {})
+
     try:
         print(f"\n{'='*60}")
         print(f"🚀 Notion 동기화 시작 (team_id: {team_id})")
@@ -462,6 +488,7 @@ async def sync_notion_to_database(team_id: Optional[int] = None) -> dict:
         # StateGraph 실행
         result = await sync_graph.ainvoke({
             "team_id": team_id,
+            "api_tokens": api_tokens,
             "pages": [],
             "synced_documents": [],
             "failed_documents": [],
@@ -522,7 +549,16 @@ async def sync_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
         업데이트된 state
     """
     team_id = state.get("team_id", None)
-    result_dict = await sync_notion_to_database(team_id=team_id)
+    api_tokens = state.get("api_tokens", {})
+
+    mock_config: RunnableConfig = {
+        "configurable": {
+            "team_id": team_id,
+            "api_tokens": api_tokens
+        }
+    }
+
+    result_dict = await sync_notion_to_database(config=mock_config)
     
     return {
         **state,
