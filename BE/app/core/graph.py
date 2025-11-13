@@ -107,18 +107,27 @@ class SuperVisor:
             }
         }
 
+        last_message_count: Optional[int] = None
+
         async for chunk in self.agent.astream(
             input_data, 
             run_config,
             stream_mode="values" 
         ):
-            if not chunk.get('messages'):
-                continue
+            current_messages: List[BaseMessage] = chunk.get('messages', [])
             
-            for message in chunk['messages']:
-                if isinstance(message, AIMessage):
-                    print(f"🧠 에이전트 응답: {message.content}\n")
+            if last_message_count is None:
+                last_message_count = len(current_messages)
+                continue
+
+            if len(current_messages) > last_message_count:
+                num_new_messages = len(current_messages) - last_message_count
+                new_messages = current_messages[-num_new_messages:]
+                
+                for message in new_messages:
                     yield message
+                
+                last_message_count = len(current_messages)
 
 super_visor = SuperVisor()
 
