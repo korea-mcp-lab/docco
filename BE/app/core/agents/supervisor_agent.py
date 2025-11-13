@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from langchain.chat_models.base import init_chat_model
-from app.utils.embeddings_pinecone import search_similar
+from app.core.agents.sync_utils.embeddings_pinecone import search_similar
 from app.core.config import settings
 
 _llm = None
@@ -62,6 +62,10 @@ async def supervisor_node(state):
     LangGraph용 Supervisor 노드 (Pydantic 기반 + 유사도 체크)
     """
     user_msg = state["messages"][-1].content
+    team_id = state.get("team_id")
+    
+    if not team_id:
+        raise ValueError("❌ team_id가 state에 없습니다. 초기 state에 team_id를 포함해야 합니다.")
     
     # 1️⃣ 동기화 키워드 체크 (우선순위 최상)
     sync_keywords = ["동기화", "업데이트", "최신화", "갱신", "새로고침", "싱크", "sync"]
@@ -77,7 +81,7 @@ async def supervisor_node(state):
     
     # 2️⃣ 유사도 기반 RAG 판단
     try:
-        search_results = await search_similar(user_msg, top_k=3)
+        search_results = await search_similar(user_msg, team_id=team_id, top_k=3)
         if search_results and len(search_results.get("matches", [])) > 0:
             max_score = max([m["score"] for m in search_results["matches"]])
             

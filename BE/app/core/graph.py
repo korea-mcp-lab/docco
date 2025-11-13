@@ -1,5 +1,8 @@
-from typing import List, Dict, Any, TypedDict, Optional, Sequence
+from typing import List, Dict, Optional
 from langchain.agents import create_agent, AgentState
+import asyncio
+from typing import List, Dict
+from langgraph.graph import StateGraph, MessagesState, END
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 from langchain_core.tools import tool
@@ -11,6 +14,9 @@ import asyncio
 from langgraph.checkpoint.memory import MemorySaver
 from app.models.tokens import TokenSource
 from langchain_core.runnables import RunnableConfig
+from app.core.agents.sync_agent import sync_notion_to_database
+
+graph_builder = StateGraph(MessagesState)
 
 class CountFiveResponse(BaseModel):
     hasFive: bool
@@ -82,7 +88,7 @@ class SuperVisor:
             streaming=True
         )
         
-        self.tools = [count_five]
+        self.tools = [count_five, sync_notion_to_database]
 
         self.checkpointer = MemorySaver()
 
