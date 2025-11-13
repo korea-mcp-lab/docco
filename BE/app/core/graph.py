@@ -1,22 +1,30 @@
 from typing import List, Dict, Any, TypedDict, Optional, Sequence
 from langchain.agents import create_agent, AgentState
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 from langchain_core.tools import tool
 from langchain_core.output_parsers import StrOutputParser
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 from app.core.config import settings
 import asyncio
-from langgraph.checkpoint.memory import InMemorySaver 
+from langgraph.checkpoint.memory import MemorySaver
 from app.models.tokens import TokenSource
+from langchain_core.runnables import RunnableConfig
 
 class CountFiveResponse(BaseModel):
     hasFive: bool
     count: int
 
+class AgentConfig(BaseModel):
+    messages: List[BaseMessage]
+    thread_id: int
+    user_id: int
+    team_id: int
+    api_tokens: Dict[TokenSource, str]
+
 @tool
-async def count_five(user_question: str) -> CountFiveResponse:
+async def count_five(user_question: str, config: RunnableConfig) -> CountFiveResponse:
     """
     Only if user asks for it, counts the number of occurrences of the digit '5' in a user's input.
 
@@ -63,19 +71,6 @@ async def count_five(user_question: str) -> CountFiveResponse:
     # CountFiveResponse 형태로 리턴
     return {"hasFive": has_five, "count": count}
 
-# 에이전트의 내부 상태 스키마 (State Schema)
-class CustomAgentState(TypedDict):
-    messages: Sequence[BaseMessage]
-    user_id: int
-    team_id: int
-    api_tokens: Dict[TokenSource, str]
-
-class AgentConfig(BaseModel):
-    messages: List[BaseMessage]
-    thread_id: int
-    user_id: int
-    team_id: int
-    api_tokens: Dict[TokenSource, str]
 
 class SuperVisor:
     def __init__(self):
@@ -88,57 +83,42 @@ class SuperVisor:
         )
         
         self.tools = [count_five]
-        self.checkpointer = InMemorySaver()
+
+        self.checkpointer = MemorySaver()
 
         self.agent = create_agent(
             model=self.llm,
             tools=self.tools,
             system_prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
-            state_schema=CustomAgentState,
-            checkpointer=self.checkpointer
+            checkpointer=self.checkpointer,
         )
         
     async def astream(self, config: AgentConfig):
-        """
-        에이전트에 Config를 전송하고 비동기 스트리밍 응답을 받습니다.
-        """
-
-        # CustomAgentState 스키마와 일치하는 입력 딕셔너리 생성
         input_data = {
             "messages": config.messages,
-            "user_id": config.user_id,
-            "team_id": config.team_id,
-            "api_tokens": config.api_tokens
         }
 
-        # Checkpointer가 사용할 Config 구성
-        checkpointer_config = {"configurable": {"thread_id": config.thread_id}}
+        run_config = {
+            "configurable": {
+                "thread_id": config.thread_id, 
+                "user_id": config.user_id,
+                "team_id": config.team_id,
+                "api_tokens": config.api_tokens
+            }
+        }
 
         async for chunk in self.agent.astream(
             input_data, 
-            checkpointer_config,
-            stream_mode="values"
+            run_config,
+            stream_mode="values" 
         ):
-            chunk['messages'][-1].pretty_print()
-            yield chunk['messages'][-1] 
-    
-    # async def ainvoke(self, config: AgentConfig) -> Dict[str, Any]:
-        
-    #     # 1. 스키마와 일치하는 입력 딕셔너리
-    #     input_data = {
-    #         "messages": config.messages,
-    #         "user_id": config.user_id,
-    #         "team_id": config.team_id,
-    #         "api_tokens": config.api_tokens
-    #     }
-        
-    #     # 2. Checkpointer Config
-    #     checkpointer_config = {"configurable": {"thread_id": config.thread_id}}
-
-    #     return await self.agent.ainvoke(
-    #         input_data,
-    #         checkpointer_config
-    #     )
+            if not chunk.get('messages'):
+                continue
+            
+            for message in chunk['messages']:
+                if isinstance(message, AIMessage):
+                    print(f"🧠 에이전트 응답: {message.content}\n")
+                    yield message
 
 super_visor = SuperVisor()
 
