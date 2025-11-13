@@ -58,12 +58,13 @@ async def setup_pinecone_index(team_id: str):
     
     if index_name not in indexes:
         print(f"🆕 Pinecone 인덱스 '{index_name}' 생성 중...")
+        print(f"⚙️  Metric: dotproduct (Sparse Vector 지원)")
         # 동기 I/O를 별도 스레드에서 실행
         await asyncio.to_thread(
             _pinecone_client.create_index,
             name=index_name,
             dimension=4096,
-            metric="cosine",
+            metric="dotproduct",  # ✅ Sparse Vector 지원을 위해 dotproduct 사용
             spec=ServerlessSpec(cloud="aws", region=PINECONE_ENV),
         )
         print(f"✅ 인덱스 '{index_name}' 생성 완료")

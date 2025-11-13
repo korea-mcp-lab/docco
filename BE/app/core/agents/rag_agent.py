@@ -345,3 +345,59 @@ async def rag_agent_node(state: Dict[str, Any]) -> Dict[str, Any]:
             "messages": state["messages"] + [AIMessage(content=error_msg)],
             "references": []
         }
+
+
+# =====================================
+# 🔧 Tool 래퍼 (LangGraph create_react_agent용)
+# =====================================
+
+from langchain_core.tools import tool as langchain_tool
+from langchain_core.runnables import RunnableConfig
+
+@langchain_tool
+async def rag_agent_tool(question: str, config: RunnableConfig) -> str:
+    """
+    팀의 문서를 검색하여 질문에 답변합니다.
+    하이브리드 검색(벡터 + 키워드)을 사용하여 관련 문서를 찾고, AI가 답변을 생성합니다.
+    
+    Args:
+        question: 사용자의 질문
+        config: LangGraph RunnableConfig (team_id 포함)
+    
+    Returns:
+        str: 생성된 답변
+    """
+    # config에서 team_id 추출
+    team_id = config.get("configurable", {}).get("team_id")
+    
+    if not team_id:
+        return "❌ team_id가 설정되지 않았습니다. 관리자에게 문의하세요."
+    
+    # RAG StateGraph 실행
+    try:
+        result = await rag_graph.ainvoke({
+            "messages": [HumanMessage(content=question)],
+            "team_id": team_id,
+            "query": question,
+            "search_results": [],
+            "context": "",
+            "answer": "",
+            "references": []
+        })
+        
+        answer = result.get("answer", "")
+        references = result.get("references", [])
+        
+        # 답변 + 참조 문서 포맷팅
+        if references:
+            answer += f"\n\n📚 참조 문서:\n"
+            for ref in references[:5]:  # 최대 5개만 표시
+                answer += f"- {ref}\n"
+        
+        return answer
+        
+    except Exception as e:
+        print(f"❌ RAG Tool 오류: {e}")
+        import traceback
+        traceback.print_exc()
+        return f"⚠️ 답변 생성 중 오류가 발생했습니다: {str(e)}"
