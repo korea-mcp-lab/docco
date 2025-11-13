@@ -1,7 +1,8 @@
-from typing import List, Dict, Optional
-from langchain.agents import create_agent, AgentState
+from typing import List, Dict, Any, TypedDict, Optional, Sequence
+from langgraph.prebuilt import create_react_agent
 import asyncio
-from typing import List, Dict
+from typing import TypedDict, Annotated, List, Dict, Any
+from langchain_core.outputs import llm_result
 from langgraph.graph import StateGraph, MessagesState, END
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
@@ -15,8 +16,6 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.models.tokens import TokenSource
 from langchain_core.runnables import RunnableConfig
 from app.core.agents.sync_agent import sync_notion_to_database
-
-graph_builder = StateGraph(MessagesState)
 
 class CountFiveResponse(BaseModel):
     hasFive: bool
@@ -87,15 +86,20 @@ class SuperVisor:
             temperature=0,
             streaming=True
         )
-        
+
         self.tools = [count_five, sync_notion_to_database]
 
         self.checkpointer = MemorySaver()
 
-        self.agent = create_agent(
+        self.tools = [
+            count_five,
+            sync_notion_to_database
+        ]
+        
+        self.agent = create_react_agent(
             model=self.llm,
             tools=self.tools,
-            system_prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
+            prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
             checkpointer=self.checkpointer,
         )
         
