@@ -16,6 +16,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.models.tokens import TokenSource
 from langchain_core.runnables import RunnableConfig
 from app.core.agents.sync_agent import sync_notion_to_database
+from app.core.agents.rag_agent import rag_agent_tool
 
 class CountFiveResponse(BaseModel):
     hasFive: bool
@@ -87,13 +88,12 @@ class SuperVisor:
             streaming=True
         )
 
-        self.tools = [count_five, sync_notion_to_database]
-
         self.checkpointer = MemorySaver()
 
         self.tools = [
             count_five,
-            sync_notion_to_database
+            sync_notion_to_database,
+            rag_agent_tool
         ]
         
         self.agent = create_react_agent(
@@ -150,7 +150,7 @@ async def main():
     
     current_chatroom_id = 111
     current_user_id = 123
-    current_team_id = 999 
+    current_team_id = 1  # ✅ 실제 데이터가 있는 팀 ID
     current_api_tokens = {
         TokenSource.NOTION: "DUMMY_NOTION_TOKEN",
         TokenSource.MATTERMOST: "DUMMY_MATTERMOST_TOKEN"
@@ -183,8 +183,13 @@ async def main():
                 )
             
             # 스트리밍 방식으로 응답 출력
+            print("🤖 답변:\n")
             async for message in super_visor.astream(config):
-                pass
+                # AIMessage의 content를 출력
+                if hasattr(message, 'content'):
+                    print(message.content)
+                else:
+                    print(message)
 
             print("\n" + "-" * 60 + "\n")
             
