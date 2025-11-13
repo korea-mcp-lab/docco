@@ -1,9 +1,12 @@
 import asyncio
 from datetime import datetime
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
+from collections import Counter
+
 from pinecone import Pinecone, ServerlessSpec
 from langchain_upstage import UpstageEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter, MarkdownHeaderTextSplitter
+
 from app.core.config import settings
 
 # ======================================
@@ -21,6 +24,9 @@ if not PINECONE_API_KEY:
 _embeddings_client: UpstageEmbeddings | None = None
 _pinecone_client: Pinecone | None = None
 _pinecone_indexes: Dict[str, Any] = {}  # team_id별 인덱스 캐싱
+
+# BM25 IDF 캐싱 (문서 빈도 계산)
+_bm25_idf_cache: Dict[str, Dict[str, float]] = {}  # {team_id: {term: idf_score}}
 
 # ======================================
 # 🚀 비동기 설정 함수
@@ -103,6 +109,93 @@ def get_pinecone_index(team_id: str) -> Any:
     if index_name not in _pinecone_indexes:
         raise RuntimeError(f"Pinecone 인덱스 '{index_name}'가 초기화되지 않았습니다. setup_pinecone_index()를 먼저 호출하세요.")
     return _pinecone_indexes[index_name]
+
+# ======================================
+# 📊 Sparse Vector (BM25) 유틸리티
+# ======================================
+
+def tokenize_korean(text: str) -> List[str]:
+    """
+    한국어 텍스트를 토큰화 (간단한 공백 기반)
+    
+    Args:
+        text: 입력 텍스트
+        
+    Returns:
+        토큰 리스트
+    """
+    import re
+    
+    # 특수문자 제거 및 소문자 변환
+    text = re.sub(r'[^\w\s가-힣]', ' ', text)
+    text = text.lower()
+    
+    # 공백 기준 분리 및 2글자 이상 토큰만 사용
+    tokens = [token for token in text.split() if len(token) >= 2]
+    
+    return tokens
+
+
+def create_sparse_vector_bm25(
+    text: str,
+    k1: float = 1.5,
+    b: float = 0.75,
+    avgdl: float = 100.0
+) -> Dict[str, Any]:
+    """
+    텍스트를 BM25 기반 Sparse Vector로 변환
+    
+    Args:
+        text: 입력 텍스트
+        k1: BM25 k1 파라미터 (term frequency saturation)
+        b: BM25 b 파라미터 (length normalization)
+        avgdl: 평균 문서 길이
+        
+    Returns:
+        {
+            "indices": [hash1, hash2, ...],  # 토큰 해시값
+            "values": [score1, score2, ...]  # BM25 점수
+        }
+    """
+    tokens = tokenize_korean(text)
+    
+    if not tokens:
+        return {"indices": [], "values": []}
+    
+    # 토큰 빈도 계산
+    token_freq = Counter(tokens)
+    doc_len = len(tokens)
+    
+    # BM25 점수 계산
+    sparse_dict = {}
+    
+    for token, freq in token_freq.items():
+        # 토큰을 해시값으로 변환 (Pinecone sparse vector는 정수 인덱스 사용)
+        token_hash = abs(hash(token)) % (10**8)  # 0~99999999 범위
+        
+        # BM25 점수 계산 (IDF는 1.0으로 가정, 실제로는 전체 문서 통계 필요)
+        idf = 1.0  # 간단한 구현
+        
+        # TF 부분 계산
+        tf_component = (freq * (k1 + 1)) / (freq + k1 * (1 - b + b * (doc_len / avgdl)))
+        
+        score = idf * tf_component
+        sparse_dict[token_hash] = score
+    
+    # indices와 values로 분리 (점수 높은 순으로 정렬)
+    sorted_items = sorted(sparse_dict.items(), key=lambda x: x[1], reverse=True)
+    
+    # 상위 100개만 사용 (Pinecone sparse vector 크기 제한)
+    sorted_items = sorted_items[:100]
+    
+    indices = [item[0] for item in sorted_items]
+    values = [float(item[1]) for item in sorted_items]
+    
+    return {
+        "indices": indices,
+        "values": values
+    }
+
 
 # ======================================
 # 🧩 텍스트 분할 유틸
@@ -262,12 +355,15 @@ async def embed_and_store(doc: Dict, team_id: str):
                     header_context.append(f"부제목: {chunk_subtitle}")
                 text_to_embed = " | ".join(header_context) + "\n\n" + chunk_text
             
-            # 동기 I/O를 별도 스레드에서 실행
-            vector = await asyncio.to_thread(embeddings.embed_query, text_to_embed)
+            # Dense Vector 생성 (기존)
+            dense_vector = await asyncio.to_thread(embeddings.embed_query, text_to_embed)
             
-            if not vector or len(vector) != 4096:
-                print(f"⚠️ [EMBED WARN] 임베딩 실패 (chunk {i+1}, dim={len(vector) if vector else 0}) → 건너뜀")
+            if not dense_vector or len(dense_vector) != 4096:
+                print(f"⚠️ [EMBED WARN] 임베딩 실패 (chunk {i+1}, dim={len(dense_vector) if dense_vector else 0}) → 건너뜀")
                 continue
+            
+            # Sparse Vector 생성 (BM25 기반)
+            sparse_vector = create_sparse_vector_bm25(chunk_text)
             
             vector_id = f"{page_id}_{i}".replace(" ", "_")
             metadata = {
@@ -282,7 +378,19 @@ async def embed_and_store(doc: Dict, team_id: str):
                 "source_updated_at": source_updated_at,
                 "created_at": datetime.utcnow().isoformat(),
             }
-            vectors_to_upsert.append({"id": vector_id, "values": vector, "metadata": metadata})
+            
+            # Dense + Sparse Vector 함께 저장
+            vector_data = {
+                "id": vector_id,
+                "values": dense_vector,
+                "metadata": metadata
+            }
+            
+            # Sparse vector가 있으면 추가
+            if sparse_vector["indices"]:
+                vector_data["sparse_values"] = sparse_vector
+            
+            vectors_to_upsert.append(vector_data)
 
         except Exception as e:
             print(f"❌ [EMBED ERROR] chunk {i+1} 실패: {e}")
@@ -307,7 +415,7 @@ async def embed_and_store(doc: Dict, team_id: str):
 # ======================================
 async def search_similar(query: str, team_id: str, top_k: int = 5):
     """
-    쿼리 문장과 유사한 벡터를 Pinecone에서 검색 (비동기 처리)
+    쿼리 문장과 유사한 벡터를 Pinecone에서 검색 (Dense only, 호환성 유지)
     
     Args:
         query: 검색 쿼리
@@ -341,6 +449,7 @@ async def search_similar(query: str, team_id: str, top_k: int = 5):
     except Exception as e:
         print(f"❌ [QUERY ERROR] 검색 실패: {e}")
         return None
+
 
 # ======================================
 # 🧾 인덱스 상태 점검 함수 (비동기)

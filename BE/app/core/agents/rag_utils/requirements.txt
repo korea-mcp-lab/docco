@@ -1,0 +1,6 @@
+# Pinecone Hybrid Search
+pinecone-client>=3.0.0
+pinecone-text>=0.7.0
+
+# Metadata Ranking
+numpy>=1.24.0
