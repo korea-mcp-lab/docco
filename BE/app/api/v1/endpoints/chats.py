@@ -46,7 +46,7 @@ async def process_and_broadcast_message(
             if isinstance(message_chunk, AIMessage):
                 if message_chunk.tool_calls:
                     sse_data = {
-                        "type": "tool",
+                        "type": "tool_call",
                         "tool_calls": [
                             {
                                 "name": tc.get("name"), 

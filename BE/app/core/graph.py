@@ -129,6 +129,7 @@ class SuperVisor:
                 
                 last_message_count = len(current_messages)
 
+
 super_visor = SuperVisor()
 
 async def main():
