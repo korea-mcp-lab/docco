@@ -140,7 +140,7 @@ def classify_document(state: dict):
     }
 
 
-def apply_technical_writing(content: str, doc_type: str, title: str) -> str:
+def apply_technical_writing(content: str, doc_type: str) -> str:
     """문서 타입에 맞는 Technical Writing 적용"""
     template_map = {
         "회의록": PROMPTS_DIR / "meeting_prompt.txt",
