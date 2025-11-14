@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sshtunnel import SSHTunnelForwarder
 
-from app.api.v1.endpoints import auths, documents, teams, chats, docco
+from app.api.v1.endpoints import auths, documents, teams, chats, docco, streaming
 from app.db.session import db_engine 
 from app.db.base import Base        
 from app.core import error_handlers
@@ -73,6 +73,7 @@ app.add_exception_handler(
     error_handlers.generic_exception_handler
 )
 
+app.include_router(streaming.router, prefix="/stream")
 app.include_router(auths.router, prefix="/auths")
 app.include_router(teams.router, prefix="/teams")
 app.include_router(chats.router, prefix="/chats")
@@ -102,4 +103,6 @@ def greeting():
 @app.get("/health")
 def health():
     return {"Health": "DocCo"}
+
+
 
