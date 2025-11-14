@@ -113,6 +113,9 @@ def classify_document(state: dict):
     - 가이드
 
     ---
+    [문서 제목]
+    {state["file_path"]}
+
     [문서 내용]
     {text}
     """
@@ -149,7 +152,8 @@ def apply_technical_writing(content: str, doc_type: str, title: str) -> str:
         "가이드": PROMPTS_DIR / "tech_guide_prompt.txt"
     }
     
-    template_path = template_map.get(doc_type)
+    # template_path = template_map.get(doc_type)
+    template_path = PROMPTS_DIR / "general_prompt.txt"
     
     # 템플릿이 없으면 원본 반환
     if not template_path or not template_path.exists():
