@@ -19,6 +19,7 @@ interface Message {
   role: 'user' | 'ai';
   content: string;
   created_at: string;
+  isStreaming?: boolean;
   sources?: Array<{
     title: string;
     type: string;
@@ -32,8 +33,6 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
   const [isLoading, setIsLoading] = useState(false);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
-  const [sseConnected, setSseConnected] = useState(false);
-  const [sseMessages, setSseMessages] = useState<string[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const { teamId } = useParams();
@@ -47,49 +46,74 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     scrollToBottom();
   }, [messages]);
 
+  // SSE 연결을 시작하는 함수
+  const connectSSE = (chatId: number, aiMessageId?: string) => {
+    console.log('🔌 SSE 연결 시작');
+    const eventSource = streamChatMessages(
+      chatId,
+      (message) => {
+        try {
+          const data = JSON.parse(message);
+          
+          // content 타입 메시지를 실시간으로 누적
+          if (data.type === 'content' && data.content && aiMessageId) {
+            console.log('� 실시간 content 수신:', data.content);
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: msg.content + data.content }
+                  : msg
+              )
+            );
+          }
+        } catch (e) {
+          console.error('메시지 파싱 실패:', e);
+        }
+      },
+      (error) => {
+        console.error('❌ SSE 에러:', error);
+        if (aiMessageId) {
+          setIsLoading(false);
+        }
+      },
+      () => {
+        console.log('✅ 메시지 스트림 완료 - done 수신');
+        if (aiMessageId) {
+          setMessages(prev => 
+            prev.map(msg => 
+              msg.id === aiMessageId 
+                ? { ...msg, isStreaming: false }
+                : msg
+            )
+          );
+          setIsLoading(false);
+        }
+        
+        // done 받으면 연결 종료 (재연결 안 함)
+        eventSourceRef.current = null;
+      }
+    );
+    
+    eventSourceRef.current = eventSource;
+  };
+
   useEffect(() => {
     // 선택된 채팅에 따라 메시지 로드
     if (selectedChatId) {
       loadChatMessages(selectedChatId);
-      
-      // SSE 연결 시작
-      console.log('🔌 SSE 연결 시작 - 채팅방 ID:', selectedChatId);
-      setSseConnected(true);
-      setSseMessages([]); // 메시지 초기화
-      
-      const eventSource = streamChatMessages(
-        Number(selectedChatId),
-        (message) => {
-          console.log('📨 SSE 메시지 수신:', message);
-          setSseMessages(prev => [...prev, message]);
-        },
-        (error) => {
-          console.error('❌ SSE 에러:', error);
-          setSseConnected(false);
-        },
-        () => {
-          console.log('✅ SSE 스트림 완료');
-          setSseConnected(false);
-        }
-      );
-      
-      eventSourceRef.current = eventSource;
-      
-      // 클린업: 컴포넌트 언마운트 시 또는 채팅방 변경 시 연결 종료
-      return () => {
-        console.log('🔌 SSE 연결 종료');
-        if (eventSourceRef.current) {
-          eventSourceRef.current.close();
-          eventSourceRef.current = null;
-        }
-        setSseConnected(false);
-      };
     } else {
       // 새 채팅 시작
       setMessages([]);
-      setSseMessages([]);
-      setSseConnected(false);
     }
+    
+    // 클린업: 채팅방 나갈 때 연결 종료
+    return () => {
+      console.log('🔌 채팅방 퇴장 - SSE 연결 종료');
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+    };
   }, [selectedChatId]);
 
   const loadChatMessages = async (chatId: string) => {
@@ -136,20 +160,37 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     setInputValue('');
     setIsLoading(true);
 
+    // AI 응답을 위한 빈 메시지 추가 (스트리밍으로 채워질 예정)
+    const aiMessageId = `ai-${Date.now()}`;
+    const aiMessage: Message = {
+      id: aiMessageId,
+      chat_room_id: Number(selectedChatId),
+      role: 'ai',
+      content: '',
+      created_at: new Date().toISOString(),
+      isStreaming: true
+    };
+    setMessages(prev => [...prev, aiMessage]);
+
     try {
+      // 기존 연결 종료
+      if (eventSourceRef.current) {
+        console.log('� 기존 SSE 연결 종료');
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+
       // API로 메시지 전송
-      const response = await sendChatMessage(Number(selectedChatId), messageContent);
+      await sendChatMessage(Number(selectedChatId), messageContent);
       
-      // 응답이 오면 메시지 목록 새로고침 (stream_url을 통해 실시간 업데이트할 수도 있음)
-      await loadChatMessages(selectedChatId);
-      
-      console.log('메시지 전송 성공:', response);
+      // 새 SSE 연결 시작 (aiMessageId 전달하여 실시간 업데이트)
+      connectSSE(Number(selectedChatId), aiMessageId);
     } catch (error) {
       console.error('메시지 전송 실패:', error);
-      // 에러 발생 시 사용자에게 알림
       alert('메시지 전송에 실패했습니다. 다시 시도해주세요.');
-    } finally {
       setIsLoading(false);
+      // AI 메시지 제거
+      setMessages(prev => prev.filter(msg => msg.id !== aiMessageId));
     }
   };
 
@@ -193,31 +234,8 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
             <h1 className="text-2xl font-bold text-gray-900">AI 어시스턴트</h1>
             <p className="text-gray-600 mt-1">프로젝트에 대해 궁금한 모든 것을 질문하고 정확한 답변을 받아보세요</p>
           </div>
-          {sseConnected && (
-            <div className="flex items-center space-x-2 text-sm text-green-600">
-              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-              <span>실시간 연결됨</span>
-            </div>
-          )}
         </div>
       </div>
-
-      {/* SSE 메시지 디버깅 영역 */}
-      {sseMessages.length > 0 && (
-        <div className="px-6 py-4 bg-blue-50 border-b border-blue-200">
-          <h3 className="text-sm font-semibold text-blue-900 mb-2">
-            🔍 SSE 실시간 메시지 수신 (총 {sseMessages.length}개)
-          </h3>
-          <div className="space-y-1 max-h-40 overflow-y-auto">
-            {sseMessages.map((msg, idx) => (
-              <div key={idx} className="text-xs font-mono bg-white p-2 rounded border border-blue-200">
-                <span className="text-gray-500 mr-2">#{idx + 1}</span>
-                {msg}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* 메시지 영역 */}
       <div className="flex-1 overflow-y-auto p-6">
@@ -256,7 +274,12 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
                           ? 'bg-primary text-white' 
                           : 'bg-white border border-gray-200'
                       }`}>
-                        <div className="whitespace-pre-wrap">{message.content}</div>
+                        <div className="whitespace-pre-wrap">
+                          {message.content}
+                          {message.isStreaming && (
+                            <span className="inline-block w-2 h-4 bg-gray-400 ml-1 animate-pulse"></span>
+                          )}
+                        </div>
                       </div>
                       
                       {message.sources && message.sources.length > 0 && (
@@ -286,24 +309,7 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
               </div>
             ))}
             
-            {isLoading && (
-              <div className="flex justify-start">
-                <div className="max-w-3xl">
-                  <div className="flex items-start space-x-3">
-                    <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center">
-                      <i className="ri-robot-line text-gray-600 text-sm"></i>
-                    </div>
-                    <div className="bg-white border border-gray-200 rounded-lg p-4">
-                      <div className="flex items-center space-x-2">
-                        <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
-                        <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                        <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+
             
             <div ref={messagesEndRef} />
           </div>

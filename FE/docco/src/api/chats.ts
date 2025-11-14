@@ -1,4 +1,5 @@
 import apiClient from './config';
+import { EventSourcePolyfill } from 'event-source-polyfill';
 
 // 채팅방 인터페이스
 export interface ChatRoom {
@@ -77,7 +78,7 @@ export const sendChatMessage = async (
 ): Promise<SendChatMessageResponse['data']> => {
   try {
     const response = await apiClient.post<SendChatMessageResponse>(
-      `/api/v1/chats/stream/${chatRoomId}/messages`,
+      `/api/v1/chats/post/${chatRoomId}/messages`,
       { content }
     );
     console.log(response.data.data)
@@ -94,40 +95,52 @@ export const streamChatMessages = (
   onMessage: (message: string) => void,
   onError?: (error: Event) => void,
   onComplete?: () => void
-): EventSource => {
+): EventSourcePolyfill => {
   const token = localStorage.getItem('access_token');
   const baseURL = apiClient.defaults.baseURL || '';
   
-  // SSE는 EventSource를 사용하며, URL에 토큰을 쿼리 파라미터로 전달
-  const url = `${baseURL}/api/v1/chats/stream/${chatRoomId}/messages?token=${token}`;
+  // EventSourcePolyfill을 사용하여 Authorization 헤더에 토큰 전달
+  const url = `${baseURL}/api/v1/chats/stream/${chatRoomId}/messages`;
   
   console.log('🔌 SSE 연결 시작:', url);
   console.log('🔑 토큰:', token ? '있음' : '없음');
   
-  const eventSource = new EventSource(url);
+  const eventSource = new EventSourcePolyfill(url, {
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
   
   eventSource.onmessage = (event) => {
     console.log('📨 SSE 메시지 수신:', event.data);
+    
+    try {
+      const data = JSON.parse(event.data);
+      
+      // done 타입이면 스트림 완료 후 연결 종료
+      if (data.type === 'done') {
+        console.log('✅ SSE 메시지 스트림 완료 - 연결 종료');
+        if (onComplete) {
+          onComplete();
+        }
+        eventSource.close();
+        return;
+      }
+    } catch {
+      // JSON 파싱 실패시 그냥 진행
+    }
+    
     onMessage(event.data);
   };
   
   eventSource.onerror = (error) => {
     console.error('❌ SSE 에러:', error);
     if (onError) {
-      onError(error);
+      onError(error as Event);
     }
     // 에러 발생 시 연결 종료
     eventSource.close();
   };
-  
-  // 스트림 완료 이벤트 처리 (서버에서 'done' 이벤트를 보낼 경우)
-  eventSource.addEventListener('done', () => {
-    console.log('✅ SSE 스트림 완료');
-    if (onComplete) {
-      onComplete();
-    }
-    eventSource.close();
-  });
   
   return eventSource;
 };
