@@ -21,7 +21,7 @@ async def save_notion_document(
     team_id: Optional[int] = None
 ) -> Optional[Document]:
     """
-    Notion 페이지 데이터를 MySQL에 저장
+    Notion 페이지 데이터를 MySQL에 저장 (중복 체크 포함)
     
     Args:
         db: 데이터베이스 세션
@@ -34,7 +34,7 @@ async def save_notion_document(
         team_id: 팀 ID (옵션)
     
     Returns:
-        저장된 Document 객체 또는 None
+        저장된 또는 업데이트된 Document 객체 또는 None
     """
     try:
         # 문서 타입을 DocumentCategory enum으로 매핑
@@ -52,29 +52,47 @@ async def save_notion_document(
             try:
                 # ISO 8601 형식: "2025-01-15T10:30:00.000Z"
                 source_updated_at = datetime.fromisoformat(last_edited_time.replace('Z', '+00:00'))
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  ⚠️ 날짜 파싱 실패: {e}")
         
-        # Document 생성
-        document = Document(
-            title=title,
-            content=content,
-            source_url=url,
-            source_type="notion",
-            category=category,
-            status=DocumentStatus.PUBLISHED,
-            team_id=team_id,
-            source_updated_at=source_updated_at
-        )
+        # 중복 체크: source_url로 기존 문서 확인
+        existing_doc = await get_document_by_source_url(db, url)
         
-        db.add(document)
-        await db.commit()
-        await db.refresh(document)
+        if existing_doc:
+            # 기존 문서 업데이트
+            print(f"  🔄 기존 문서 업데이트: {title[:40]} (ID: {existing_doc.id})")
+            updated_doc = await update_notion_document(
+                db=db,
+                document=existing_doc,
+                content=content,
+                doc_type=doc_type,
+                last_edited_time=last_edited_time
+            )
+            return updated_doc
+        else:
+            # 새 문서 생성
+            document = Document(
+                title=title,
+                content=content,
+                source_url=url,
+                source_type="notion",
+                category=category,
+                status=DocumentStatus.PUBLISHED,
+                team_id=team_id,
+                source_updated_at=source_updated_at
+            )
+            
+            db.add(document)
+            await db.commit()
+            await db.refresh(document)
+            
+            return document
         
-        return document
-        
-    except Exception:
+    except Exception as e:
         await db.rollback()
+        print(f"  ❌ 문서 저장 실패: {title[:40]} - {type(e).__name__}: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return None
 
 
