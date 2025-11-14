@@ -39,7 +39,7 @@ def get_technical_llm():
     global _technical_writing_llm
     if _technical_writing_llm is None:
         _technical_writing_llm = init_chat_model(
-            "gpt-5",
+            "gpt-5-mini",
             model_provider="openai",
             api_key=settings.OPENAI_API_KEY,   
             base_url=settings.OPENAI_API_BASE
