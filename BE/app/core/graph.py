@@ -44,7 +44,7 @@ async def count_five(user_question: str, config: RunnableConfig) -> CountFiveRes
         base_url=settings.OPENAI_API_BASE,
         temperature=0
     )
-    
+
     count_five_prompt = ChatPromptTemplate.from_messages([
         (
             "system",
@@ -59,12 +59,12 @@ async def count_five(user_question: str, config: RunnableConfig) -> CountFiveRes
             "Count the digit '5' in this text: {user_question}"
         ),
     ])
-    
+
     count_five_chain = count_five_prompt | llm | StrOutputParser()
-    
+
     # chain 실행하여 결과 얻기
     result = await count_five_chain.ainvoke({"user_question": user_question})
-    
+
     # 결과 파싱
     try:
         count = int(result.strip())
@@ -95,14 +95,14 @@ class SuperVisor:
             sync_notion_to_database,
             rag_agent_tool
         ]
-        
+
         self.agent = create_react_agent(
             model=self.llm,
             tools=self.tools,
             prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
             checkpointer=self.checkpointer,
         )
-        
+
     async def astream(self, config: AgentConfig):
         input_data = {
             "messages": config.messages,
@@ -110,7 +110,7 @@ class SuperVisor:
 
         run_config = {
             "configurable": {
-                "thread_id": config.thread_id, 
+                "thread_id": config.thread_id,
                 "user_id": config.user_id,
                 "team_id": config.team_id,
                 "api_tokens": config.api_tokens
@@ -120,12 +120,12 @@ class SuperVisor:
         last_message_count: Optional[int] = None
 
         async for chunk in self.agent.astream(
-            input_data, 
+            input_data,
             run_config,
-            stream_mode="values" 
+            stream_mode="values"
         ):
             current_messages: List[BaseMessage] = chunk.get('messages', [])
-            
+
             if last_message_count is None:
                 last_message_count = len(current_messages)
                 continue
@@ -133,10 +133,10 @@ class SuperVisor:
             if len(current_messages) > last_message_count:
                 num_new_messages = len(current_messages) - last_message_count
                 new_messages = current_messages[-num_new_messages:]
-                
+
                 for message in new_messages:
                     yield message
-                
+
                 last_message_count = len(current_messages)
 
 
@@ -147,7 +147,7 @@ async def main():
     print("🤖 LangGraph Agent - 대화형 모드")
     print("=" * 60)
     print("종료하려면 'quit', 'exit', 또는 'q'를 입력하세요.\n")
-    
+
     current_chatroom_id = 111
     current_user_id = 123
     current_team_id = 1  # ✅ 실제 데이터가 있는 팀 ID
@@ -160,17 +160,17 @@ async def main():
         try:
             # 사용자 입력 받기
             user_input = input("💬 질문을 입력하세요: ").strip()
-            
+
             # 종료 조건
             if user_input.lower() in ['quit', 'exit', 'q', '종료']:
                 print("\n👋 프로그램을 종료합니다.")
                 break
-            
+
             # 빈 입력 처리
             if not user_input:
                 print("⚠️  질문을 입력해주세요.\n")
                 continue
-        
+
             print("\n" + "-" * 60)
             print("🔄 에이전트 실행 중...\n")
 
@@ -181,7 +181,7 @@ async def main():
                     team_id=current_team_id,
                     api_tokens=current_api_tokens
                 )
-            
+
             # 스트리밍 방식으로 응답 출력
             print("🤖 답변:\n")
             async for message in super_visor.astream(config):
@@ -192,13 +192,13 @@ async def main():
                     print(message)
 
             print("\n" + "-" * 60 + "\n")
-            
+
         except KeyboardInterrupt:
             print("\n\n👋 프로그램을 종료합니다.")
         except Exception as e:
             print(f"\n❌ 오류 발생: {e}\n")
             continue
-        
+
 if __name__ == "__main__":
     try:
         asyncio.run(main())

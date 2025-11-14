@@ -302,3 +302,60 @@ async def delete_chat_room(
     
     return {"data": {"message": "채팅방이 성공적으로 삭제되었습니다."}}
 
+
+# ===================================================================================
+# Supervisor Agent 직접 호출 엔드포인트 (테스트 및 통합용)
+# ===================================================================================
+# 새로 만든 agent_v4_graph에서 컴파일된 app을 가져옵니다.
+from app.core.agent_v4_graph import agent_v4_app
+from pydantic import BaseModel
+
+class SupervisorRequest(BaseModel):
+    message: str
+    team_id: str
+
+@router.post("/invoke/supervisor", tags=["Agent"])
+async def invoke_supervisor_agent(
+    request: SupervisorRequest,
+    # current_user = Depends(get_current_user), # 인증 비활성화
+):
+    """
+    [Agent_V4] Supervisor Agent를 직접 호출하여 다음 행동을 결정하게 합니다. (SSE 스트리밍 없음)
+    
+    - **message**: 사용자가 입력한 메시지
+    - **team_id**: 현재 사용자가 속한 팀 ID
+    """
+    # LangGraph state 객체 생성
+    state = {
+        "messages": [HumanMessage(content=request.message)],
+        "team_id": request.team_id,
+        "user_id": 999, # 테스트용 하드코딩 ID
+        "api_tokens": {}, # TODO: 토큰 정보 필요시 crud에서 조회하여 추가
+    }
+    
+    try:
+        # Checkpointer를 위한 config 객체 생성
+        config = {
+            "configurable": {
+                "thread_id": "test-thread-123", # 임시 테스트용 thread_id
+            }
+        }
+        
+        # agent_v4_app.ainvoke 호출 시 state와 config를 함께 전달
+        final_state = await agent_v4_app.ainvoke(state, config=config)
+        
+        # 최종 상태에서 필요한 정보만 추출하여 반환
+        response_data = {
+            "next_agent": final_state.get("next_agent"),
+            "routing_context": final_state.get("routing_context"),
+            "final_message": final_state["messages"][-1].content if final_state.get("messages") else None
+        }
+        
+        return {"data": response_data}
+
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        print(f"❌ Supervisor Agent (V4) invocation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"에이전트 호출 중 오류 발생: {str(e)}")
+

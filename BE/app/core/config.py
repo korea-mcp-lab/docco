@@ -70,6 +70,23 @@ class Settings(BaseSettings):
     PINECONE_ENVIRONMENT: str | None = None
     PINECONE_INDEX_NAME: str | None = None
 
+    # JIRA 설정
+    jira_server: Optional[str] = None
+    jira_email: Optional[str] = None
+    jira_api_token: Optional[str] = None
+    jira_proj_name: Optional[str] = None
+
+    # Mattermost 설정
+    mattermost_api_url: Optional[str] = None
+    mattermost_url: Optional[str] = None
+    mattermost_bot_token: Optional[str] = None
+
+    # Langsmith 설정
+    langsmith_api_key: Optional[str] = None
+    langsmith_tracing: Optional[str] = None
+    langsmith_endpoint: Optional[str] = None
+    langsmith_project: Optional[str] = None
+
     class Config:
         env_file = f".env.{ENV}"
         env_file_encoding = "utf-8"
