@@ -100,7 +100,7 @@ export const streamChatMessages = (
   const baseURL = apiClient.defaults.baseURL || '';
   
   // EventSourcePolyfill을 사용하여 Authorization 헤더에 토큰 전달
-  const url = `${baseURL}/api/v1/chats/stream/${chatRoomId}/messages`;
+  const url = `${baseURL}/api/v1/stream/${chatRoomId}/messages`;
   
   console.log('🔌 SSE 연결 시작:', url);
   console.log('🔑 토큰:', token ? '있음' : '없음');
