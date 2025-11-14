@@ -140,9 +140,22 @@ async def sse_generator(
     try:
         while True:
             message = await queue.get()
-            yield message
-            if message == "data: [DONE]\n\n" or "[ERROR]" in message:
-                break
+            yield message 
+            
+            print(message)
+            if message.startswith("data: "):
+                try:
+                    data_str = message[len("data: "):-2] 
+                    data_json = json.loads(data_str)
+                    
+                    if data_json.get("type") == "done" or data_json.get("type") == "error":
+                        print(f"SSE: 'done' 또는 'error' 수신, {room_id} 연결 종료")
+                        break
+                except json.JSONDecodeError:
+                    if "[ERROR]" in message:
+                        print(f"SSE: '[ERROR]' 수신, {room_id} 연결 종료")
+                        break
+
     except asyncio.CancelledError:
         print(f"SSE: Client disconnected from room {room_id}")
     finally:
