@@ -102,35 +102,28 @@ export const streamChatMessages = (
   // EventSourcePolyfill을 사용하여 Authorization 헤더에 토큰 전달
   const url = `${baseURL}/api/v1/stream/${chatRoomId}/messages`;
   
-  console.log('🔌 SSE 연결 시작:', url);
-  console.log('🔑 토큰:', token ? '있음' : '없음');
-  
   const eventSource = new EventSourcePolyfill(url, {
     headers: {
       'Authorization': `Bearer ${token}`
-    }
+    },
+    heartbeatTimeout: 120000 // 120초 타임아웃 설정
   });
   
   eventSource.onmessage = (event) => {
-    console.log('📨 SSE 메시지 수신:', event.data);
+    onMessage(event.data);
     
+    // 그 다음 done 체크하여 연결 종료
     try {
       const data = JSON.parse(event.data);
-      
-      // done 타입이면 스트림 완료 후 연결 종료
       if (data.type === 'done') {
-        console.log('✅ SSE 메시지 스트림 완료 - 연결 종료');
         if (onComplete) {
           onComplete();
         }
         eventSource.close();
-        return;
       }
     } catch {
-      // JSON 파싱 실패시 그냥 진행
+      // JSON 파싱 실패시 무시
     }
-    
-    onMessage(event.data);
   };
   
   eventSource.onerror = (error) => {

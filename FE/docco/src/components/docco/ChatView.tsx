@@ -1,4 +1,3 @@
-
 import { useState, useRef, useEffect } from 'react';
 import Card from '../common/Card';
 import Button from '../common/Button';
@@ -48,23 +47,75 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
 
   // SSE 연결을 시작하는 함수
   const connectSSE = (chatId: number, aiMessageId?: string) => {
-    console.log('🔌 SSE 연결 시작');
     const eventSource = streamChatMessages(
       chatId,
       (message) => {
         try {
-          const data = JSON.parse(message);
+          const data = JSON.parse(message);         
           
-          // content 타입 메시지를 실시간으로 누적
-          if (data.type === 'content' && data.content && aiMessageId) {
-            console.log('� 실시간 content 수신:', data.content);
+          // content 타입 - AI 최종 응답
+          if (data.type === 'content') {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId
+                  ? { ...msg, content: data.content }
+                  : msg
+              ));
+          }
+          
+          // tool_call 타입 - 도구 사용 중 메시지로 대체
+          else if (data.type === 'tool_call') {
+            let toolInfo = '도구';
+            if (data.tool_calls && Array.isArray(data.tool_calls) && data.tool_calls.length > 0) {
+              const toolNames = data.tool_calls.map((tc: { name: string }) => tc.name).join(', ');
+              toolInfo = toolNames;
+            }
             setMessages(prev => 
               prev.map(msg => 
                 msg.id === aiMessageId 
-                  ? { ...msg, content: msg.content + data.content }
+                  ? { ...msg, content: `⚙️ 도구 사용 중: ${toolInfo}...` }
                   : msg
               )
             );
+          }
+          
+          // thinking 타입 - 생각하는 중 메시지로 대체
+          else if (data.type === 'thinking') {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: '💭 생각하는 중...' }
+                  : msg
+              )
+            );
+          }
+          
+          // tool_result 타입 - 도구 실행 완료 메시지로 대체
+          else if (data.type === 'tool_result') {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: '✅ 도구 실행 완료' }
+                  : msg
+              )
+            );
+          }
+          
+          // error 타입 - 에러 발생
+          else if (data.type === 'error' && data.message) {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: `❌ 오류 발생:\n${data.message}`, isStreaming: false }
+                  : msg
+              )
+            );
+            setIsLoading(false);
+          }
+          
+          // 기타 타입 - 로그만 남김
+          else {
+            console.log('📋 기타 메시지:', data.type);
           }
         } catch (e) {
           console.error('메시지 파싱 실패:', e);
@@ -108,7 +159,6 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     
     // 클린업: 채팅방 나갈 때 연결 종료
     return () => {
-      console.log('🔌 채팅방 퇴장 - SSE 연결 종료');
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
@@ -140,7 +190,6 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
       setIsLoading(false);
     }
   };
-
 
 
   const handleSendMessage = async () => {
@@ -175,15 +224,13 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     try {
       // 기존 연결 종료
       if (eventSourceRef.current) {
-        console.log('� 기존 SSE 연결 종료');
         eventSourceRef.current.close();
         eventSourceRef.current = null;
       }
 
       // API로 메시지 전송
       await sendChatMessage(Number(selectedChatId), messageContent);
-      
-      // 새 SSE 연결 시작 (aiMessageId 전달하여 실시간 업데이트)
+
       connectSSE(Number(selectedChatId), aiMessageId);
     } catch (error) {
       console.error('메시지 전송 실패:', error);
