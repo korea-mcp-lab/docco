@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     OPENAI_API_KEY: str | None = None
     OPENAI_API_BASE: str | None = None
-    OPENAI_MODEL: str | None = "gpt-5"
+    OPENAI_MODEL: str | None = "gpt-5-mini"
 
     NOTION_API_KEY: str | None = None
     GITHUB_API_TOKEN: str | None = None
@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     PINECONE_API_KEY: str | None = None
     PINECONE_ENVIRONMENT: str | None = None
     PINECONE_INDEX_NAME: str | None = None
+
+    # Langsmith 설정
+    LANGSMITH_TRACING: str | None = None
+    LANGSMITH_ENDPOINT: str | None = None
+    LANGSMITH_API_KEY: str | None = None
+    LANGSMITH_PROJECT: str | None = None
 
     class Config:
         env_file = f".env.{ENV}"
