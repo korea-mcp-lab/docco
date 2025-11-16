@@ -7,10 +7,6 @@ from typing import List, Optional
 from datetime import datetime, timedelta
 from langchain_core.tools import tool
 from notion_client import AsyncClient
-from dotenv import load_dotenv
-
-load_dotenv()
-
 
 def get_notion_client() -> AsyncClient:
     """Notion 클라이언트 초기화"""

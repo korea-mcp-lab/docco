@@ -1,26 +1,19 @@
-from typing import List, Dict, Any, TypedDict, Optional, Sequence
+from typing import Optional
 from langgraph.prebuilt import create_react_agent
-import asyncio
-from typing import TypedDict, Annotated, List, Dict, Any
-from langchain_core.outputs import llm_result
-from langgraph.graph import StateGraph, MessagesState, END
-from langchain_core.prompts import ChatPromptTemplate
+from typing import List, Dict
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
-from langchain_core.tools import tool
-from langchain_core.output_parsers import StrOutputParser
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
+
+from app.core.agents.tools.count_five_tools import count_five
 from app.core.config import settings
 import asyncio
 from langgraph.checkpoint.memory import MemorySaver
 from app.models.tokens import TokenSource
-from langchain_core.runnables import RunnableConfig
 from app.core.agents.sync_agent import sync_notion_to_database
 from app.core.agents.rag_agent import rag_agent_tool
+from app.core.agents.tools.tools import ALL_TOOLS
 
-class CountFiveResponse(BaseModel):
-    hasFive: bool
-    count: int
 
 class AgentConfig(BaseModel):
     messages: List[BaseMessage]
@@ -28,54 +21,6 @@ class AgentConfig(BaseModel):
     user_id: int
     team_id: int
     api_tokens: Dict[TokenSource, str]
-
-@tool
-async def count_five(user_question: str, config: RunnableConfig) -> CountFiveResponse:
-    """
-    Only if user asks for it, counts the number of occurrences of the digit '5' in a user's input.
-
-    This tool analyzes a given string and determines:
-    - Whether the digit '5' exists in the input (`hasFive`)
-    - How many times it appears (`count`)
-    """
-    llm = ChatOpenAI(
-        model=settings.OPENAI_MODEL,
-        api_key=settings.OPENAI_API_KEY,
-        base_url=settings.OPENAI_API_BASE,
-        temperature=0
-    )
-
-    count_five_prompt = ChatPromptTemplate.from_messages([
-        (
-            "system",
-            """
-            You are a helpful assistant that counts the number of occurrences of the digit '5'.
-            Analyze the given text and return ONLY a number representing how many times the digit '5' appears.
-            Return just the number, nothing else.
-            """
-        ),
-        (
-            "user",
-            "Count the digit '5' in this text: {user_question}"
-        ),
-    ])
-
-    count_five_chain = count_five_prompt | llm | StrOutputParser()
-
-    # chain 실행하여 결과 얻기
-    result = await count_five_chain.ainvoke({"user_question": user_question})
-
-    # 결과 파싱
-    try:
-        count = int(result.strip())
-        has_five = count > 0
-    except ValueError:
-        # LLM이 숫자를 반환하지 않은 경우 직접 카운트
-        count = user_question.count('5')
-        has_five = count > 0
-
-    # CountFiveResponse 형태로 리턴
-    return {"hasFive": has_five, "count": count}
 
 
 class SuperVisor:
@@ -93,8 +38,8 @@ class SuperVisor:
         self.tools = [
             count_five,
             sync_notion_to_database,
-            rag_agent_tool
-        ]
+            rag_agent_tool,
+        ] + ALL_TOOLS
 
         self.agent = create_react_agent(
             model=self.llm,
@@ -139,6 +84,21 @@ class SuperVisor:
 
                 last_message_count = len(current_messages)
 
+    async def ainvoke(self, config: AgentConfig):
+        input_data = {
+            "messages": config.messages,
+        }
+
+        run_config = {
+            "configurable": {
+                "thread_id": config.thread_id,
+                "user_id": config.user_id,
+                "team_id": config.team_id,
+                "api_tokens": config.api_tokens,
+            }
+        }
+
+        return await self.agent.ainvoke(input_data, run_config)
 
 super_visor = SuperVisor()
 

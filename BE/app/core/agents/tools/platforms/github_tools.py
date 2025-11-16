@@ -4,11 +4,7 @@ GitHub Tools - GitHub API를 활용한 이슈 및 PR 관리
 import os
 from typing import Optional
 from github import Github, GithubException
-from dotenv import load_dotenv
 from langchain_core.tools import tool
-
-load_dotenv()
-
 
 def get_github_client() -> Github:
     """GitHub 클라이언트 초기화"""

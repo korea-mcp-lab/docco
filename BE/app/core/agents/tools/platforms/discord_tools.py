@@ -5,9 +5,6 @@ import os
 from typing import Optional
 from langchain_core.tools import tool
 import requests
-from dotenv import load_dotenv
-
-load_dotenv()
 
 @tool
 def discord_send_message(

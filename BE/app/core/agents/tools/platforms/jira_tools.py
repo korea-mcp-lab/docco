@@ -5,10 +5,6 @@ import os
 from typing import Optional, Dict, Any
 from langchain_core.tools import tool
 from jira import JIRA
-from dotenv import load_dotenv
-
-load_dotenv()
-
 
 def get_jira_client() -> JIRA:
     """Jira 클라이언트 초기화"""
