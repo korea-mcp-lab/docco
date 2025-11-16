@@ -2,7 +2,7 @@ import asyncio
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List
+from typing import List, Dict, Any
 from app.core.auth import get_current_user
 from app.db.session import get_db_session
 from app.crud import crud_chat
@@ -14,26 +14,48 @@ from app.schemas.chatrooms import MessageCreate
 
 router = APIRouter()
 
+async def send_heartbeat(room_id: int):
+    """
+    SSE 연결 유지를 위해 5초마다 'thinking' 메시지를 전송하는
+    백그라운드 Heartbeat 태스크입니다.
+    """
+    try:
+        while True:
+            await asyncio.sleep(5) # 5초 대기
+            heartbeat_data = {"type": "thinking"}
+            await sse_manager.broadcast(
+                room_id,
+                f"data: {json.dumps(heartbeat_data, ensure_ascii=False)}\n\n"
+            )
+            # print(f"Sent heartbeat to room {room_id}") # (디버그용 로그)
+            
+    except asyncio.CancelledError:
+        # 태스크가 취소되면(정상 종료) 루프를 빠져나갑니다.
+        print(f"Heartbeat task cancelled for room {room_id}")
+    except Exception as e:
+        # 기타 예외 처리 (e.g., broadcast 실패)
+        print(f"Heartbeat task error for room {room_id}: {e}")
+        
 async def process_and_broadcast_message(
     config: AgentConfig
 ):
     """
     [백그라운드 작업] AI 에이전트의 ReAct 과정을 스트리밍하고 SSE로 전송 및 DB에 저장합니다.
-    
-    'SuperVisor'가 'AIMessage(tool_calls)', 'ToolMessage' 등 모든 단계를 반환하므로,
-    여기서 메시지 타입별로 분기하여 SSE로 전송합니다.
+    (Heartbeat 기능 추가)
     """
     
     # --- 1. 변수 초기화 ---
-    
     final_ai_response_chunks: List[str] = []
     chat_room_id = config.thread_id 
+
+    # --- 1.5. Heartbeat 태스크 시작 ---
+    heartbeat_task = asyncio.create_task(send_heartbeat(chat_room_id))
 
     try:
         # --- 2. AI 에이전트 스트리밍 및 SSE 전송 ---
         async for message_chunk in super_visor.astream(config):
             
-            sse_data = None
+            sse_data: Dict[str, Any] | None = None
             
             if isinstance(message_chunk, AIMessage):
                 if message_chunk.tool_calls:
@@ -58,7 +80,6 @@ async def process_and_broadcast_message(
                             "content": content_str
                         }
 
-            # 2. ToolMessage: 도구 '실행 결과'
             elif isinstance(message_chunk, ToolMessage):
                 sse_data = {
                     "type": "tool_result",
@@ -91,7 +112,15 @@ async def process_and_broadcast_message(
         except Exception as broadcast_error:
             print(f"오류 브로드캐스팅 실패 (Room: {chat_room_id}): {broadcast_error}")
         
-        return
+    finally:
+        # --- 5.5. Heartbeat 태스크 종료 ---
+        # 스트림이 정상 종료되거나 오류가 발생해도 항상 heartbeat를 중단합니다.
+        heartbeat_task.cancel()
+        try:
+            # 태스크가 완전히 취소될 때까지 대기
+            await heartbeat_task
+        except asyncio.CancelledError:
+            pass # 취소되는 것이 정상이므로 예외를 무시합니다.
 
     # --- 6. 최종 응답 DB 저장 ---
     final_content = "".join(final_ai_response_chunks)
@@ -123,35 +152,54 @@ async def sse_generator(
     user_id: int,
     db: AsyncSession
 ):
+    # --- 1. 채팅방 접근 권한 확인 ---
     db_chat = await crud_chat.get_chat_room_by_owner(db, room_id, user_id)
     if db_chat is None:
-        yield f"data: [ERROR] Forbidden or Not Found\n\n"
+        # 권한이 없거나 방이 존재하지 않으면 에러 메시지 전송 후 종료
+        yield f"data: {json.dumps({'type': 'error', 'message': 'Forbidden or Not Found'})}\n\n"
         return
 
+    # --- 2. SSE 매니저에 연결 및 큐 생성 ---
     queue = await sse_manager.connect(room_id)
     try:
+        # --- 3. 메시지 대기 및 전송 루프 ---
         while True:
             message = await queue.get()
             yield message 
             
-            print(message)
+            # print(message) # (디버그용)
+            
+            # --- 4. 종료 조건 확인 ---
+            # data: 로 시작하는 유효한 SSE 메시지인지 확인
             if message.startswith("data: "):
                 try:
-                    data_str = message[len("data: "):-2] 
+                    # JSON 파싱을 위해 앞의 "data: "와 뒤의 "\n\n" 제거
+                    data_str = message[len("data: "):].strip()
+                    if not data_str:
+                        continue
+                        
                     data_json = json.loads(data_str)
                     
+                    # 'done' 또는 'error' 타입 수신 시 클라이언트 연결 종료
                     if data_json.get("type") == "done" or data_json.get("type") == "error":
                         print(f"SSE: 'done' 또는 'error' 수신, {room_id} 연결 종료")
                         break
+                
                 except json.JSONDecodeError:
+                    # JSON 파싱 실패 시 (e.g., "data: [ERROR]...")
                     if "[ERROR]" in message:
                         print(f"SSE: '[ERROR]' 수신, {room_id} 연결 종료")
                         break
-
+                    else:
+                        print(f"SSE: JSON 파싱 불가 메시지 수신 (무시): {message}")
+            
     except asyncio.CancelledError:
+        # 클라이언트가 연결을 끊었을 때
         print(f"SSE: Client disconnected from room {room_id}")
     finally:
+        # --- 5. 연결 종료 및 큐 정리 ---
         sse_manager.disconnect(room_id, queue)
+        print(f"SSE: Connection cleanup for room {room_id}")
 
 @router.get("/{chat_room_id}/messages")
 async def stream_chat_events(
@@ -159,5 +207,8 @@ async def stream_chat_events(
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
+    """
+    지정된 채팅방의 실시간 이벤트를 SSE (Server-Sent Events)로 스트리밍합니다.
+    """
     generator = sse_generator(chat_room_id, current_user.id, db)
     return StreamingResponse(generator, media_type="text/event-stream")
