@@ -37,7 +37,7 @@ agent-deploy:
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
-        - code_agent_v1/**/*
+        - code_agent_V1/**/*
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
     CONTAINER_NAME: docco-agent-app
