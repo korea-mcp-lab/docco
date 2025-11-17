@@ -124,5 +124,6 @@ async def chat_endpoint(
         task_results=result.task_results,
         progress_log=result.progress_log,
         plan_preview=result.plan_preview,
+        file_changes=result.file_changes,
     )
 

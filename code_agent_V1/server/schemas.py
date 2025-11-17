@@ -34,6 +34,29 @@ class ChatRequest(BaseModel):
     )
 
 
+class FileDiffLine(TypedDict, total=False):
+    """Diff 라인 정보."""
+    type: str  # 'added', 'removed', 'unchanged'
+    content: str
+
+
+class FileDiffHunk(TypedDict, total=False):
+    """Diff hunk 정보."""
+    old_start: int
+    old_lines: int
+    new_start: int
+    new_lines: int
+    lines: List[FileDiffLine]
+
+
+class FileChange(TypedDict, total=False):
+    """파일 변경사항 정보."""
+    file_path: str
+    old_content: str
+    new_content: str
+    diff: List[FileDiffHunk]
+
+
 class ChatResponse(BaseModel):
     """LangGraph 실행 결과."""
 
@@ -49,4 +72,8 @@ class ChatResponse(BaseModel):
     task_results: Optional[List[Dict[str, str]]] = None
     progress_log: Optional[List[str]] = None
     plan_preview: Optional[PlanPreview] = None
+    file_changes: Optional[List[FileChange]] = Field(
+        default=None,
+        description="파일 변경사항 및 diff 정보.",
+    )
 

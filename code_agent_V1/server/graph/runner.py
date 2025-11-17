@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -12,7 +13,7 @@ import re
 from textwrap import dedent
 from typing import Any, Dict, Iterable, List, Optional
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, StateGraph
 
@@ -20,6 +21,9 @@ from server.config import Settings
 from server.graph.state import DoccoState
 from server.graph.agent import DOC_CO_SYSTEM_PROMPT, build_docco_graph
 from server.tools import build_workspace_tools
+from server.tools.filesystem import get_file_changes, clear_file_changes, generate_diff
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -43,6 +47,7 @@ class GraphResult:
     task_results: Optional[List[Dict[str, str]]] = None
     progress_log: Optional[List[str]] = None
     plan_preview: Optional[Dict[str, Any]] = None
+    file_changes: Optional[List[Dict[str, Any]]] = None
 
 
 class GraphRunner:
@@ -130,6 +135,8 @@ class GraphRunner:
                 lowered = user_input.lower()
                 cancel_keywords = ["중지", "그만", "필요없", "괜찮", "완료", "고마워"]
                 revise_keywords = ["수정", "변경", "update", "고쳐", "고치"]
+                solve_keywords = ["네", "해결", "yes", "해결해", "해결해볼까요"]
+                
                 if any(keyword in lowered for keyword in cancel_keywords):
                     session.stage = "completed"
                     session.updated_at = datetime.utcnow()
@@ -139,6 +146,12 @@ class GraphRunner:
                         conversation_id=conversation_id,
                         progress_log=["🛑 Plan 재작성 없이 종료했습니다."],
                     )
+                if any(keyword in lowered for keyword in solve_keywords):
+                    # 오류 해결을 위한 새로운 플랜 생성
+                    original_goal = session.goal or ""
+                    error_context = "이전 Plan 실행 중 발생한 오류를 해결하기 위해 Plan을 재구성합니다. 추상적인 Task를 제거하고 구체적이고 실행 가능한 Task만 포함합니다."
+                    new_goal = f"{original_goal}\n\n[오류 해결]\n{error_context}"
+                    return self._handle_plan_goal(conversation_id, session, new_goal)
                 if any(keyword in lowered for keyword in revise_keywords):
                     return self._handle_plan_revision(conversation_id, session, user_input)
                 if user_input.startswith("/"):
@@ -564,30 +577,52 @@ class GraphRunner:
                         - Phase 전체 체크리스트:
 {phase_outline}
                         - 파일을 수정하기 전에 `read_workspace_file`로 최신 내용을 확인하고 필요한 부분만 최소한으로 변경합니다.
+                        - **코드 변경이 필요한 Task인 경우 반드시 `write_workspace_file` tool을 사용하여 실제로 파일을 수정해야 합니다.**
+                        - 코드를 읽기만 하고 수정하지 않으면 작업이 완료된 것으로 간주되지 않습니다.
                         - 새 파일 생성이나 대규모 리팩터링은 Task에 명시된 경우에만 수행합니다.
                         - 변경 사항을 요약할 때 수정한 파일 경로와 핵심 변경 요점을 bullet 형식으로 정리합니다.
                         - 작업이 이미 완료되어 변경이 불필요하면 그 사실과 근거를 보고합니다.
+                        
+                        **중요: 문서화 작업 처리**
+                        - Task에 "문서화", "기록", "정리", "문서 작성" 등의 키워드가 포함된 경우:
+                          * `write_project_document` tool을 사용하여 Progress.md 파일에 작성합니다.
+                          * filename으로는 반드시 `Progress.md`만 전달하세요 (경로 없이 파일명만).
+                          * `docs/Progress.md`처럼 경로를 포함하지 마세요. tool이 자동으로 docs 폴더에 저장합니다.
+                          * 다른 파일(예: README.md, 별도 문서)에 작성하지 마세요.
+                          * Progress.md에 작성할 내용: Task에서 요청한 문서화 내용을 명확하게 기록합니다.
+                        - 문서화 작업은 코드 변경 없이 Progress.md에만 기록하면 됩니다.
                         """
                     ).strip()
                 ),
             ]
 
-            output, trace = self._invoke_executor(messages, thread_id, intent="execute_phase")
-            detail = output.strip()
-            lowered = detail.lower()
-            if not detail:
-                status = "info"
-            elif any(keyword in lowered for keyword in ["실패", "오류", "error", "불가", "문제", "중단"]):
+            error_reason = None
+            try:
+                output, trace = self._invoke_executor(messages, thread_id, intent="execute_phase")
+                detail = self._safe_strip(output)
+                lowered = detail.lower()
+                if not detail:
+                    status = "info"
+                elif any(keyword in lowered for keyword in ["실패", "오류", "error", "불가", "문제", "중단"]):
+                    status = "failed"
+                    error_reason = detail  # 실패 이유 저장
+                else:
+                    status = "success"
+            except Exception as exc:  # pylint: disable=broad-except
+                detail = f"오류로 중단되었습니다: {exc}"
                 status = "failed"
-            else:
-                status = "success"
+                error_reason = str(exc)  # 예외 메시지를 실패 이유로 저장
+                trace = None
+                progress.append(f"❌ {phase_key} — Task {index} 수행 중 오류: {exc}")
+            
             task_label = f"{phase_key} — {task}"
             task_results.append(
                 {
                     "task": task_label,
-                    "task_plain": task.strip(),
+                    "task_plain": self._safe_strip(task),
                     "status": status,
                     "details": detail,
+                    "error_reason": self._safe_strip(error_reason) if error_reason is not None else "",  # 실패 이유 추가 (None이면 빈 문자열)
                 }
             )
             trace_id = trace or trace_id
@@ -632,7 +667,7 @@ class GraphRunner:
         ]
 
         output, trace_id = self._invoke_executor(messages, thread_id, intent="project_scaffold")
-        detail = output.strip() or "프로젝트 템플릿 생성을 완료했습니다."
+        detail = self._safe_strip(output) or "프로젝트 템플릿 생성을 완료했습니다."
         progress.append("✅ 프로젝트 템플릿 생성 완료")
 
         state["task_results"] = [
@@ -670,7 +705,7 @@ class GraphRunner:
         ]
 
         output, trace_id = self._invoke_executor(messages, thread_id, intent="react_analysis")
-        detail = output.strip() or "워크스페이스 구조 분석을 완료했습니다."
+        detail = self._safe_strip(output) or "워크스페이스 구조 분석을 완료했습니다."
         progress.append("✅ 구조 분석을 마쳤습니다.")
 
         state["task_results"] = [
@@ -698,7 +733,7 @@ class GraphRunner:
         ]
 
         output, trace_id = self._invoke_executor(messages, thread_id, intent="general")
-        detail = output.strip() or "요청을 처리했습니다. 추가 질문이 있으면 말씀해주세요."
+        detail = self._safe_strip(output) or "요청을 처리했습니다. 추가 질문이 있으면 말씀해주세요."
         state.setdefault("metadata", {})["response_text"] = detail
         state["metadata"]["trace_id"] = trace_id
         state["task_results"] = []
@@ -708,6 +743,19 @@ class GraphRunner:
     # ------------------------------------------------------------------
     # 헬퍼 메서드
     # ------------------------------------------------------------------
+
+    def _safe_strip(self, text: Optional[str]) -> str:
+        """안전하게 문자열을 strip합니다. None이나 빈 값도 처리합니다.
+        
+        Args:
+            text: strip할 문자열 (None 가능)
+            
+        Returns:
+            strip된 문자열 (None이면 빈 문자열 반환)
+        """
+        if text is None:
+            return ""
+        return str(text).strip()
 
     def _handle_plan_goal(
         self, conversation_id: str, session: PlanSession, goal_text: str
@@ -722,7 +770,7 @@ class GraphRunner:
 
         progress: List[str] = ["🧭 Plan 목표를 접수했습니다."]
         try:
-            plan_markdown, plan_structure, generation_progress = self._create_plan_documents(goal)
+            plan_markdown, plan_structure, generation_progress, complexity = self._create_plan_documents(goal)
             progress.extend(generation_progress)
         except Exception as exc:  # pylint: disable=broad-except
             self._plan_sessions.pop(conversation_id, None)
@@ -731,6 +779,43 @@ class GraphRunner:
                 output="Plan 생성 중 오류가 발생했습니다. `/plan` 명령으로 다시 시도해주세요.",
                 conversation_id=conversation_id,
                 progress_log=progress,
+            )
+
+        # 복잡한 경우 사용자에게 확인 요청
+        if complexity == "complex":
+            plan_token = uuid.uuid4().hex
+            session.goal = goal
+            session.plan_markdown = plan_markdown
+            session.plan_structure = plan_structure
+            session.plan_token = plan_token
+            session.stage = "ready"
+            session.updated_at = datetime.utcnow()
+            self._plan_sessions[conversation_id] = session
+
+            preview_tasks = [
+                {"phase": phase, "items": items}
+                for phase, items in plan_structure.items()
+            ]
+
+            plan_preview = {
+                "goal": goal,
+                "plan_markdown": plan_markdown,
+                "plan_token": plan_token,
+                "tasks": preview_tasks,
+                "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
+            }
+
+            progress.append("⚠️ 복잡한 작업이므로 Plan을 확인해주세요.")
+            
+            return GraphResult(
+                output=(
+                    "Plan.md를 생성했습니다. 이 작업은 복잡도가 높아 여러 단계로 나누어 진행됩니다.\n\n"
+                    "내용을 확인한 뒤 실행 버튼을 눌러주세요. "
+                    "Plan을 수정하려면 'Plan 수정: ...' 형태로 지침을 알려주세요."
+                ),
+                conversation_id=conversation_id,
+                progress_log=progress,
+                plan_preview=plan_preview,
             )
 
         plan_token = uuid.uuid4().hex
@@ -778,7 +863,7 @@ class GraphRunner:
         progress: List[str] = ["🛠️ Plan 수정 요청을 접수했습니다."]
         combined_goal = f"{(session.goal or '').strip()}\n\n[Plan 수정 지침]\n{revision}".strip()
         try:
-            plan_markdown, plan_structure, generation_progress = self._create_plan_documents(combined_goal)
+            plan_markdown, plan_structure, generation_progress, complexity = self._create_plan_documents(combined_goal)
             progress.extend(generation_progress)
         except Exception as exc:  # pylint: disable=broad-except
             progress.append(f"❌ Plan 수정 중 오류: {exc}")
@@ -873,7 +958,7 @@ class GraphRunner:
 
     def _create_plan_documents(
         self, goal: str
-    ) -> tuple[str, Dict[str, List[str]], List[str]]:
+    ) -> tuple[str, Dict[str, List[str]], List[str], str]:
         if not self._model:
             raise RuntimeError("Planner 모델이 초기화되지 않았습니다.")
 
@@ -912,6 +997,27 @@ class GraphRunner:
         spec_content = self._ensure_text(spec_response)
         progress.append("📝 Spec 초안을 작성했습니다.")
 
+        # 복잡도 평가
+        complexity, complexity_progress = self._assess_plan_complexity(goal, spec_content, overview)
+        progress.extend(complexity_progress)
+
+        # 복잡도에 따른 Plan 구조 결정
+        if complexity == "simple":
+            phase_range = "1~2개"
+            task_range = "각 1~2개"
+            phase_instruction = "Phase는 1~2개로 최소화합니다."
+            task_instruction = "각 Phase는 1~2개의 Task로 최소화합니다. 단위 테스트 작성은 제외합니다."
+        elif complexity == "medium":
+            phase_range = "2~3개"
+            task_range = "각 2~3개"
+            phase_instruction = "Phase는 2~3개로 구성합니다."
+            task_instruction = "각 Phase는 2~3개의 Task로 구성합니다. 단위 테스트 작성은 제외합니다."
+        else:  # complex
+            phase_range = "3~5개"
+            task_range = "각 3~5개"
+            phase_instruction = "Phase는 3~5개로 구성합니다. 복잡한 작업이므로 단계별로 신중하게 진행합니다."
+            task_instruction = "각 Phase는 3~5개의 Task로 구성합니다. 단위 테스트 작성은 제외합니다."
+
         safe_spec = spec_content.replace("{", "{{").replace("}", "}}")
         plan_prompt = dedent(
             f"""
@@ -919,12 +1025,31 @@ class GraphRunner:
             {safe_spec}
 
             위 Spec과 사용자 목표를 달성하기 위한 실행 계획 Plan.md를 작성하세요.
-            - Phase는 최소 2개, 최대 5개로 구성합니다.
-            - 각 Phase는 3~5개의 체크리스트 Task로 구성합니다.
+            
+            복잡도: {complexity}
+            - {phase_instruction}
+            - {task_instruction}
             - 실제로 확인한 작업만 포함하고, 불확실한 Task는 "확인 필요"로 표시합니다.
             - Markdown으로 작성하며 `## Phase n` 형식을 사용하세요.
             - Task는 워크스페이스에 존재하는 파일/폴더 또는 Spec에 명시된 새 리소스만 다룹니다.
             - 새 파일이나 디렉터리 생성이 필요한 경우, Spec에서 확인된 경우에만 Task로 포함하고 생성 위치를 명확히 기재합니다.
+            - 단위 테스트 작성, 복잡한 테스트 케이스는 기본적으로 제외합니다.
+            - 코드 리팩토링이나 변경은 직관적으로 수행하며, 복잡한 경우 사용자에게 확인을 요청합니다.
+            
+            **중요: 추상적 Task 제거 규칙**
+            - Task는 구체적이고 실행 가능해야 합니다. 추상적이거나 모호한 Task는 포함하지 마세요.
+            - 다음 같은 추상적 Task는 포함하지 마세요:
+              * "전략을 수립합니다", "전략을 설계합니다", "전략을 계획합니다"
+              * "점검합니다", "검토합니다", "확인합니다" (단, 특정 파일/기능에 대한 구체적 확인은 가능)
+              * "영향을 분석합니다", "영향을 평가합니다" (너무 많은 파일을 읽어야 함)
+              * "최종 검토를 수행합니다", "종합적으로 확인합니다", "전체적으로 점검합니다"
+              * "검증합니다", "테스트합니다" (단위 테스트 제외 규칙과 중복)
+            - 대신 구체적인 작업으로 작성하세요:
+              * "src/api/login/loginApi.ts 파일에서 중복된 함수를 제거합니다"
+              * "공통 로직을 extractCommonLogic() 함수로 추출합니다"
+              * "변경된 파일의 import 문을 업데이트합니다"
+            - 각 Task는 하나의 구체적인 파일 수정이나 작업에 집중하세요.
+            - 여러 파일을 읽어야 하는 추상적 작업은 Task로 포함하지 마세요.
             """
         ).strip()
 
@@ -942,7 +1067,91 @@ class GraphRunner:
         progress.append("💾 Spec.md와 Plan.md를 저장했습니다.")
 
         plan_structure = self._parse_plan_structure(plan_content)
-        return plan_content, plan_structure, progress
+        return plan_content, plan_structure, progress, complexity
+
+    def _assess_plan_complexity(
+        self, goal: str, spec_content: str, overview: str
+    ) -> tuple[str, List[str]]:
+        """Plan의 복잡도를 평가합니다. LLM이 tool을 사용하여 관련 파일을 분석합니다."""
+        if not self._model or not self._executor_agent:
+            # 기본값: 중간 복잡도
+            return "medium", []
+
+        progress: List[str] = []
+        progress.append("🔍 Plan 복잡도를 평가합니다.")
+
+        # LLM이 tool을 사용하여 복잡도를 평가하도록 요청
+        complexity_prompt = dedent(
+            f"""
+            사용자 목표: "{goal}"
+
+            Spec 내용:
+            {spec_content[:2000]}  # 너무 길면 잘라냄
+
+            워크스페이스 개요:
+            {overview[:1000]}
+
+            위 정보를 바탕으로 작업의 복잡도를 평가하세요. 필요하면 `read_workspace_file`, `scan_workspace_overview`, `list_workspace_files` 등의 tool을 사용하여 관련 파일을 확인하세요.
+
+            복잡도 평가 기준:
+            - **simple**: 단일 파일 수정, 간단한 리팩토링, 작은 변경사항 (예: 변수명 변경, 간단한 함수 추가)
+            - **medium**: 여러 파일 수정, 중간 규모 리팩토링, 여러 컴포넌트에 영향 (예: API 수정, 여러 파일 리팩토링)
+            - **complex**: 대규모 변경, 아키텍처 변경, 많은 파일 수정, 사용자 확인 필요 (예: 전체 구조 변경, 새로운 기능 추가)
+
+            평가 시 고려사항:
+            - 수정해야 할 파일 수
+            - 변경 범위의 크기
+            - 다른 컴포넌트에 미치는 영향
+            - 테스트 작성 필요 여부
+
+            복잡도 평가 결과를 JSON 형식으로 반환하세요:
+            {{"complexity": "simple|medium|complex", "reason": "복잡도 평가 이유"}}
+            """
+        ).strip()
+
+        # Executor agent를 사용하여 LLM이 tool을 호출할 수 있도록 함
+        conversation_id = uuid.uuid4().hex
+        thread_id = f"{conversation_id}:complexity"
+        messages = [
+            SystemMessage(content="당신은 DocCo의 Plan 복잡도 평가 전문가입니다. tool을 사용하여 정확한 복잡도를 평가하세요."),
+            HumanMessage(content=complexity_prompt),
+        ]
+
+        try:
+            output, _ = self._invoke_executor(messages, thread_id, intent="complexity_assessment")
+            
+            # JSON 파싱 시도
+            complexity = "medium"  # 기본값
+            reason = ""
+            
+            try:
+                import json
+                # JSON 추출 시도
+                json_match = re.search(r'\{[^}]+\}', output, re.DOTALL)
+                if json_match:
+                    data = json.loads(json_match.group())
+                    complexity = data.get("complexity", "medium")
+                    reason = data.get("reason", "")
+            except (json.JSONDecodeError, AttributeError):
+                # JSON 파싱 실패 시 텍스트에서 추출
+                output_lower = output.lower()
+                if "simple" in output_lower:
+                    complexity = "simple"
+                elif "complex" in output_lower:
+                    complexity = "complex"
+                else:
+                    complexity = "medium"
+                reason = output[:200]  # 처음 200자만 사용
+
+            progress.append(f"📊 복잡도 평가 완료: {complexity}")
+            if reason:
+                progress.append(f"   이유: {reason[:100]}")
+
+            return complexity, progress
+        except Exception as exc:
+            logger.warning(f"복잡도 평가 중 오류 발생: {exc}, 기본값(medium) 사용")
+            progress.append("⚠️ 복잡도 평가 중 오류 발생, 기본값(medium) 사용")
+            return "medium", progress
 
     def _call_tool(self, name: str, **kwargs) -> str:
         tool = self._tool_map.get(name)
@@ -955,6 +1164,81 @@ class GraphRunner:
             except TypeError:
                 return tool.invoke(kwargs if kwargs else None)
         return tool.invoke(kwargs if kwargs else None)
+
+    def _validate_and_clean_messages(self, messages: List[BaseMessage]) -> List[BaseMessage]:
+        """메시지 목록에서 불완전한 tool call을 제거하여 검증합니다.
+        
+        Args:
+            messages: 검증할 메시지 목록
+            
+        Returns:
+            검증된 메시지 목록 (불완전한 tool call이 있는 AIMessage 제거됨)
+        """
+        if not messages:
+            return messages
+        
+        # tool_call_id를 추적하여 완전한 쌍만 유지
+        tool_call_to_ai_message: Dict[str, AIMessage] = {}  # {tool_call_id: AIMessage}
+        tool_call_ids_with_response: set[str] = set()  # ToolMessage가 있는 tool_call_id
+        
+        # 첫 번째 패스: AIMessage와 ToolMessage 매핑
+        for msg in messages:
+            if isinstance(msg, AIMessage):
+                tool_calls = getattr(msg, "tool_calls", None) or []
+                if tool_calls:
+                    for tc in tool_calls:
+                        # tool_call 객체에서 id 추출
+                        if isinstance(tc, dict):
+                            tool_call_id = tc.get("id")
+                        else:
+                            tool_call_id = getattr(tc, "id", None)
+                        if tool_call_id:
+                            tool_call_to_ai_message[tool_call_id] = msg
+            elif isinstance(msg, ToolMessage):
+                tool_call_id = getattr(msg, "tool_call_id", None)
+                if tool_call_id:
+                    tool_call_ids_with_response.add(tool_call_id)
+        
+        # 두 번째 패스: 완전한 tool call만 가진 AIMessage만 유지
+        cleaned: List[BaseMessage] = []
+        seen_ai_messages: set[int] = set()  # 이미 추가한 AIMessage 추적 (id 기반)
+        
+        for msg in messages:
+            if isinstance(msg, AIMessage):
+                tool_calls = getattr(msg, "tool_calls", None) or []
+                if tool_calls:
+                    # 모든 tool_call에 ToolMessage가 있는지 확인
+                    all_have_response = True
+                    for tc in tool_calls:
+                        if isinstance(tc, dict):
+                            tool_call_id = tc.get("id")
+                        else:
+                            tool_call_id = getattr(tc, "id", None)
+                        if tool_call_id and tool_call_id not in tool_call_ids_with_response:
+                            all_have_response = False
+                            break
+                    
+                    # 모든 tool_call에 ToolMessage가 있거나, tool_call_id가 없으면 추가
+                    if all_have_response or not any(
+                        (tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None))
+                        for tc in tool_calls
+                    ):
+                        msg_id = id(msg)
+                        if msg_id not in seen_ai_messages:
+                            cleaned.append(msg)
+                            seen_ai_messages.add(msg_id)
+                    # 불완전한 tool_call이 있으면 제거 (추가하지 않음)
+                else:
+                    # tool_calls가 없으면 그냥 추가
+                    cleaned.append(msg)
+            elif isinstance(msg, ToolMessage):
+                # ToolMessage는 항상 추가 (대응하는 AIMessage가 있으면 함께 유지됨)
+                cleaned.append(msg)
+            else:
+                # 다른 타입의 메시지는 그냥 추가
+                cleaned.append(msg)
+        
+        return cleaned
 
     def _invoke_executor(self, messages: List[BaseMessage], thread_id: str, intent: str) -> tuple[str, Optional[str]]:
         if self._executor_agent is None:
@@ -972,6 +1256,9 @@ class GraphRunner:
         except Exception:
             # 체크포인트가 없거나 오류가 발생하면 빈 리스트 사용
             existing_messages = []
+        
+        # 이전 메시지 검증 및 정리 (불완전한 tool call 제거)
+        existing_messages = self._validate_and_clean_messages(existing_messages)
         
         # 이전 메시지와 새 메시지 병합
         # SystemMessage는 한 번만 포함 (새 메시지에 있으면 새 것으로 교체)
@@ -1004,6 +1291,9 @@ class GraphRunner:
             if isinstance(msg, HumanMessage):
                 merged_messages.append(msg)
         
+        # 최종 병합된 메시지 검증
+        merged_messages = self._validate_and_clean_messages(merged_messages)
+        
         state: Dict[str, Any] = {
             "messages": merged_messages,
             "workspace": str(self._workspace_root),
@@ -1013,7 +1303,11 @@ class GraphRunner:
         result = self._executor_agent.invoke(state, config=config)
         result_messages = result.get("messages", [])
         ai_messages = [msg for msg in result_messages if isinstance(msg, AIMessage)]
-        output = ai_messages[-1].content if ai_messages else ""
+        if ai_messages:
+            content = ai_messages[-1].content
+            output = str(content) if content is not None else ""
+        else:
+            output = ""
         trace_id = result.get("run_id") or result.get("trace_id")
         return output, trace_id
 
@@ -1041,6 +1335,9 @@ class GraphRunner:
         session: PlanSession,
         plan_structure: Dict[str, List[str]],
     ) -> GraphResult:
+        # Plan 실행 전 파일 변경사항 초기화
+        clear_file_changes()
+        
         progress: List[str] = ["▶️ Plan 실행을 시작합니다."]
         all_results: List[Dict[str, str]] = []
         trace_id: Optional[str] = None
@@ -1066,21 +1363,55 @@ class GraphRunner:
         ]
 
         if fail_count > 0:
-            failed = [
-                f"- ❌ {item.get('task', '')}: {item.get('details') or '원인 미상'}"
-                for item in all_results
-                if item.get("status") == "failed"
-            ]
+            failed = []
+            error_summary = []
+            for item in all_results:
+                if not item:
+                    continue
+                if item.get("status") == "failed":
+                    task_name = self._safe_strip(item.get('task', ''))
+                    error_reason_raw = item.get('error_reason') or item.get('details')
+                    error_reason = self._safe_strip(error_reason_raw) or '원인 미상'
+                    failed.append(f"- ❌ {task_name}: {error_reason}")
+                    error_summary.append({
+                        "task": task_name,
+                        "error": error_reason,
+                    })
+            
             summary_lines.append("")
             summary_lines.append("❌ 실패한 Task 목록")
             summary_lines.extend(failed or ["(상세 정보 없음)"])
             summary_lines.append("")
-            summary_lines.append(
-                "Plan.md가 업데이트 되었습니다. 확인하고 실패한 태스크를 점검해주세요."
-            )
-            summary_lines.append(
-                "Plan을 다시 정리하려면 'Plan 수정: ...' 형태로 지침을 알려주시거나 `/plan` 명령을 사용하세요."
-            )
+            summary_lines.append("---")
+            summary_lines.append("")
+            summary_lines.append("🔧 오류 해결 방법:")
+            summary_lines.append("")
+            
+            # 오류 유형별 해결 방법 제시
+            has_strip_error = False
+            has_413_error = False
+            for item in all_results:
+                if not item or item.get("status") != "failed":
+                    continue
+                error_reason_str = str(self._safe_strip(item.get("error_reason", "")))
+                if "strip" in error_reason_str.lower() or "NoneType" in error_reason_str:
+                    has_strip_error = True
+                if "413" in error_reason_str or "entity too large" in error_reason_str.lower():
+                    has_413_error = True
+            
+            if has_strip_error:
+                summary_lines.append("- NoneType strip 오류: 서버에서 이미 수정되었습니다. Plan을 다시 실행해보세요.")
+            if has_413_error:
+                summary_lines.append("- 413 오류 (요청 크기 초과): Task가 너무 복잡하거나 많은 파일을 읽어야 합니다.")
+                summary_lines.append("  → Plan을 더 작은 단위로 나누거나, 추상적인 Task를 제거해주세요.")
+            
+            summary_lines.append("")
+            summary_lines.append("💡 해결 제안:")
+            summary_lines.append("이 오류를 해결하기 위해 새로운 Plan을 생성할까요?")
+            summary_lines.append("'해결해볼까요?' 또는 '네'라고 답변하시면 자동으로 해결 방법을 포함한 새로운 Plan을 생성합니다.")
+            summary_lines.append("")
+            summary_lines.append("또는 직접 Plan을 수정하려면 'Plan 수정: ...' 형태로 지침을 알려주시거나 `/plan` 명령을 사용하세요.")
+            
             session.stage = "awaiting_revision"
         else:
             session.stage = "completed"
@@ -1088,12 +1419,38 @@ class GraphRunner:
         session.updated_at = datetime.utcnow()
         self._plan_sessions[conversation_id] = session
 
+        # 파일 변경사항 수집 및 diff 생성
+        file_changes_list = []
+        changes = get_file_changes()
+        if changes:
+            for file_path, (old_content, new_content) in changes.items():
+                # None 값 처리
+                old_content = old_content if old_content is not None else ""
+                new_content = new_content if new_content is not None else ""
+                # file_path도 안전하게 처리
+                file_path = str(file_path) if file_path is not None else ""
+                if not file_path:
+                    continue
+                
+                try:
+                    diff_hunks = generate_diff(old_content, new_content)
+                    file_changes_list.append({
+                        "file_path": file_path,
+                        "old_content": old_content,
+                        "new_content": new_content,
+                        "diff": diff_hunks,
+                    })
+                except Exception as exc:
+                    # diff 생성 실패 시 로그만 남기고 계속 진행
+                    progress.append(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
+
         return GraphResult(
             output="\n".join(summary_lines),
             conversation_id=conversation_id,
             trace_id=trace_id,
             task_results=all_results,
             progress_log=progress,
+            file_changes=file_changes_list if file_changes_list else None,
         )
 
     def _execute_plan_phase(
@@ -1126,19 +1483,31 @@ class GraphRunner:
                         - Phase 전체 체크리스트:
 {phase_outline}
                         - 파일을 수정하기 전에 `read_workspace_file`로 최신 내용을 확인하고 필요한 부분만 최소한으로 변경합니다.
+                        - **코드 변경이 필요한 Task인 경우 반드시 `write_workspace_file` tool을 사용하여 실제로 파일을 수정해야 합니다.**
+                        - 코드를 읽기만 하고 수정하지 않으면 작업이 완료된 것으로 간주되지 않습니다.
                         - 새 파일 생성이나 대규모 리팩터링은 Task에 명시된 경우에만 수행합니다.
                         - 변경 사항을 요약할 때 수정한 파일 경로와 핵심 변경 요점을 bullet 형식으로 정리합니다.
                         - 작업이 이미 완료되어 변경이 불필요하면 그 사실과 근거를 보고합니다.
+                        
+                        **중요: 문서화 작업 처리**
+                        - Task에 "문서화", "기록", "정리", "문서 작성" 등의 키워드가 포함된 경우:
+                          * `write_project_document` tool을 사용하여 Progress.md 파일에 작성합니다.
+                          * filename으로는 반드시 `Progress.md`만 전달하세요 (경로 없이 파일명만).
+                          * `docs/Progress.md`처럼 경로를 포함하지 마세요. tool이 자동으로 docs 폴더에 저장합니다.
+                          * 다른 파일(예: README.md, 별도 문서)에 작성하지 마세요.
+                          * Progress.md에 작성할 내용: Task에서 요청한 문서화 내용을 명확하게 기록합니다.
+                        - 문서화 작업은 코드 변경 없이 Progress.md에만 기록하면 됩니다.
                         """
                     ).strip(),
                 ),
             ]
 
+            error_reason = None
             try:
                 output, trace = self._invoke_executor(
                     messages, thread_id, intent="execute_phase"
                 )
-                detail = output.strip()
+                detail = self._safe_strip(output)
                 lowered = detail.lower()
                 if not detail:
                     status = "info"
@@ -1147,11 +1516,13 @@ class GraphRunner:
                     for keyword in ["실패", "오류", "error", "불가", "문제", "중단"]
                 ):
                     status = "failed"
+                    error_reason = detail  # 실패 이유 저장
                 else:
                     status = "success"
             except Exception as exc:  # pylint: disable=broad-except
                 detail = f"오류로 중단되었습니다: {exc}"
                 status = "failed"
+                error_reason = str(exc)  # 예외 메시지를 실패 이유로 저장
                 trace = None
                 progress.append(f"❌ {phase_key} — Task {index} 수행 중 오류: {exc}")
 
@@ -1162,9 +1533,10 @@ class GraphRunner:
             task_results.append(
                 {
                     "task": task_label,
-                    "task_plain": task.strip(),
+                    "task_plain": self._safe_strip(task),
                     "status": status,
                     "details": stored_detail,
+                    "error_reason": self._safe_strip(error_reason) if error_reason is not None else "",  # 실패 이유 추가 (None이면 빈 문자열)
                 }
             )
             trace_id = trace or trace_id
@@ -1224,11 +1596,17 @@ class GraphRunner:
         lines: List[str] = []
         lines.append(f"## {phase} — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         for entry in task_results:
+            if not entry:
+                continue
             status = entry.get("status", "unknown")
             symbol = "✅" if status == "success" else "❌"
-            detail = entry.get("details", "").strip()
-            lines.append(f"- {symbol} {entry.get('task', '')}")
-            if detail:
+            detail = self._safe_strip(entry.get("details"))
+            error_reason = self._safe_strip(entry.get("error_reason"))
+            task_name = self._safe_strip(entry.get("task", ""))
+            lines.append(f"- {symbol} {task_name}")
+            if error_reason:
+                lines.append(f"  - ❌ 실패 이유: {error_reason}")
+            elif detail:
                 lines.append(f"  - {detail}")
         if note:
             lines.append("")

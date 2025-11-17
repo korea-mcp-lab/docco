@@ -25,6 +25,26 @@ export interface PlanPreview {
   generatedAt?: string;
 }
 
+export interface FileDiffLine {
+  type: "added" | "removed" | "unchanged";
+  content: string;
+}
+
+export interface FileDiffHunk {
+  old_start: number;
+  old_lines: number;
+  new_start: number;
+  new_lines: number;
+  lines: FileDiffLine[];
+}
+
+export interface FileChange {
+  file_path: string;
+  old_content: string;
+  new_content: string;
+  diff: FileDiffHunk[];
+}
+
 export interface ChatResult {
   output: string;
   conversationId?: string;
@@ -32,6 +52,7 @@ export interface ChatResult {
   taskResults?: TaskResult[];
   progressLog?: string[];
   planPreview?: PlanPreview;
+  fileChanges?: FileChange[];
 }
 
 interface LangGraphClientOptions {
@@ -95,6 +116,18 @@ export class LangGraphClient {
           tasks?: Array<{ phase?: string; items?: string[] }>;
           generated_at?: string;
         };
+        file_changes?: Array<{
+          file_path: string;
+          old_content: string;
+          new_content: string;
+          diff: Array<{
+            old_start: number;
+            old_lines: number;
+            new_start: number;
+            new_lines: number;
+            lines: Array<{ type: string; content: string }>;
+          }>;
+        }>;
       };
 
       const taskResults = raw.task_results?.map<TaskResult>((item) => ({
@@ -127,6 +160,22 @@ export class LangGraphClient {
           }
         : undefined;
 
+      const fileChanges = raw.file_changes?.map<FileChange>((change) => ({
+        file_path: change.file_path,
+        old_content: change.old_content,
+        new_content: change.new_content,
+        diff: change.diff.map((hunk) => ({
+          old_start: hunk.old_start,
+          old_lines: hunk.old_lines,
+          new_start: hunk.new_start,
+          new_lines: hunk.new_lines,
+          lines: hunk.lines.map((line) => ({
+            type: line.type as "added" | "removed" | "unchanged",
+            content: line.content,
+          })),
+        })),
+      }));
+
       const result: ChatResult = {
         output: raw.output,
         ...(raw.conversation_id ? { conversationId: raw.conversation_id } : {}),
@@ -134,6 +183,7 @@ export class LangGraphClient {
         ...(taskResults ? { taskResults } : {}),
         ...(progressLog ? { progressLog } : {}),
         ...(planPreview ? { planPreview } : {}),
+        ...(fileChanges ? { fileChanges } : {}),
       };
 
       return result;
