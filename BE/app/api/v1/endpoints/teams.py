@@ -408,7 +408,8 @@ SOURCE_NAMES = {
     TokenSource.NOTION: "노션",
     TokenSource.GITHUB: "GitHub",
     TokenSource.MATTERMOST: "Mattermost",
-    TokenSource.JIRA: "jira"
+    TokenSource.JIRA: "jira",
+    TokenSource.DISCORD: "Discord"
 }
 
 
@@ -477,9 +478,10 @@ async def get_token(
 async def save_token(
     team_id: int,
     source: TokenSource,
-    api_token: str = Body(..., embed=True, description="API 토큰"),
-    project_name: Optional[str] = Body(None, embed=True,
-                                       description="Jira 프로젝트명 (JIRA 전용)"),
+    api_token: Optional[str] = Body(None, embed=True, description="API 토큰"),
+    project_name: Optional[str] = Body(None, embed=True, description="Jira 프로젝트명 (JIRA 전용)"),
+    channel_id: Optional[str] = Body(None, embed=True, description="Discord 채널 ID (Discord 전용)"),
+    webhook_url: Optional[str] = Body(None, embed=True, description="Discord Webhook URL (Discord 전용)"),
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
@@ -490,11 +492,13 @@ async def save_token(
 
     `source` 값에 따라 연동 서비스 유형을 지정합니다.
 
-    현재 지원되는 서비스는 아래 세 가지입니다:
+    현재 지원되는 서비스는 아래와 같습니다:
 
+    - `discord`
     - `notion`
     - `github`
     - `mattermost`
+    - `jira`
     """
     # 팀 조회
     db_team = await crud_team.get_team_by_id(db, team_id)
@@ -514,18 +518,23 @@ async def save_token(
         )
 
     # JIRA일 경우 email과 project_name 필수 확인
-    if source == TokenSource.JIRA:
-        if not current_user.email or not project_name:
-            raise HTTPException(
-                status_code=400,
-                detail="Jira 토큰 저장 시 email과 project_name을 모두 제공해야 합니다."
-            )
+    if source == TokenSource.JIRA and (not current_user.email or project_name is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Jira 토큰 저장 시 email과 project_name을 모두 제공해야 합니다."
+        )
 
-    existing_token = await crud_token.get_token_by_team_and_source(db,
-                                                                   team_id,
-                                                                   source)
+    existing_token = await crud_token.get_token_by_team_and_source(db, team_id, source)
+
+    # create_or_update_token 호출 시 null로 들어갈 필드 처리
     token = await crud_token.create_or_update_token(
-        db, team_id, source, api_token, project_name=project_name
+        db,
+        team_id,
+        source,
+        api_token=api_token,
+        project_name=project_name,
+        channel_id=channel_id,
+        webhook_url=webhook_url
     )
 
     message = f"{SOURCE_NAMES[source]} 토큰이 {'업데이트' if existing_token else '저장'}되었습니다."

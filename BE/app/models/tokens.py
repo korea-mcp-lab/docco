@@ -4,6 +4,7 @@ from app.db.base_class import Base
 import enum
 
 class TokenSource(enum.Enum):
+    DISCORD = "discord"
     NOTION = "notion"
     MATTERMOST = "mattermost"
     GITHUB = "github"
@@ -20,4 +21,6 @@ class Token(Base):
     # JIRA 전용 컬럼
     project_name = Column(String(255), nullable=True)
 
+    channel_id = Column(String(255), nullable=True)
+    webhook_url = Column(String(255), nullable=True)
     team = relationship("Team", back_populates="tokens")

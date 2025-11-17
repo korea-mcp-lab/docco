@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     SLACK_BOT_TOKEN: str | None = None
     DEFAULT_SUMMARY_CHANNEL: str | None = None
     DISCORD_WEBHOOK_URL: str | None = None
+    DISCORD_BOT_TOKEN: str | None = None
 
     SSAFY_CLIENT_ID: str
     SSAFY_CLIENT_SECRET: str
