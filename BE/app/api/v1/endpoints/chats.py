@@ -179,7 +179,6 @@ async def invoke_supervisor_agent(
         "user_id": current_user.id,
         "api_tokens": {}, # TODO: 토큰 정보 필요시 crud에서 조회하여 추가
     }
-    
     try:
         agent_config = AgentConfig(
             messages=[HumanMessage(content=request.message)],

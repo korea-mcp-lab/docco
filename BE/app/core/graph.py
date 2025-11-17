@@ -1,12 +1,8 @@
 from typing import Optional
 
-from langchain_core.prompts import ChatPromptTemplate
 from langgraph.prebuilt import create_react_agent
 from typing import List, Dict
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
-from langchain_core.tools import tool
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnableConfig
 
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
@@ -31,6 +27,8 @@ class AgentConfig(BaseModel):
 
 class SuperVisor:
     def __init__(self):
+        self.db = None
+
         self.llm = ChatOpenAI(
             model=settings.OPENAI_MODEL,
             api_key=settings.OPENAI_API_KEY,
