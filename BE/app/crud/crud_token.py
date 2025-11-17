@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.models.tokens import Token, TokenSource
-from typing import Dict, List
+from typing import Dict, List, Optional
 from app.models.tokens import TokenSource
 
 async def get_tokens_by_team(
@@ -28,11 +28,10 @@ async def get_token_by_team_and_source(
     source: TokenSource
 ) -> Token | None:
     """팀 ID와 소스로 토큰 조회"""
-    stmt = select(Token).where(
-        Token.teamId == team_id,
-        Token.source == source
+    result = await db.execute(
+        select(Token).where(Token.teamId == team_id, Token.source == source)
     )
-    result = await db.execute(stmt)
+
     return result.scalar_one_or_none()
 
 
@@ -40,30 +39,29 @@ async def create_or_update_token(
     db: AsyncSession,
     team_id: int,
     source: TokenSource,
-    api_token: str
+    api_token: str,
+    project_name: Optional[str] = None
 ) -> Token:
     """
     토큰 생성 또는 업데이트
     기존 토큰이 있으면 업데이트, 없으면 생성
     """
     # 기존 토큰 조회
-    existing_token = await get_token_by_team_and_source(db, team_id, source)
-    
-    if existing_token:
-        # 기존 토큰 업데이트
-        existing_token.api_token = api_token
-        await db.commit()
-        await db.refresh(existing_token)
-        return existing_token
+    token = await get_token_by_team_and_source(db, team_id, source)
+
+    if token:
+        token.api_token = api_token
+        if source == TokenSource.JIRA:
+            token.project_name = project_name
     else:
-        # 새 토큰 생성
-        new_token = Token(
+        token = Token(
             teamId=team_id,
             source=source,
-            api_token=api_token
+            api_token=api_token,
+            project_name=project_name if source == TokenSource.JIRA else None
         )
-        db.add(new_token)
-        await db.commit()
-        await db.refresh(new_token)
-        return new_token
+        db.add(token)
 
+    await db.commit()
+    await db.refresh(token)
+    return token

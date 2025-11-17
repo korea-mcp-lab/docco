@@ -7,6 +7,7 @@ class TokenSource(enum.Enum):
     NOTION = "notion"
     MATTERMOST = "mattermost"
     GITHUB = "github"
+    JIRA = "jira"  # JIRA 추가
 
 class Token(Base):
     __tablename__ = "token"
@@ -15,5 +16,8 @@ class Token(Base):
     teamId = Column(Integer, ForeignKey("team.id"), nullable=False)
     source = Column(Enum(TokenSource), nullable=False)
     api_token = Column(String(255), nullable=True)
+
+    # JIRA 전용 컬럼
+    project_name = Column(String(255), nullable=True)
 
     team = relationship("Team", back_populates="tokens")

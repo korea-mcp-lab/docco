@@ -316,7 +316,7 @@ class SupervisorRequest(BaseModel):
 @router.post("/invoke/supervisor", tags=["Agent"])
 async def invoke_supervisor_agent(
     request: SupervisorRequest,
-    # current_user = Depends(get_current_user), # 인증 비활성화
+    current_user = Depends(get_current_user), # 인증 비활성화
 ):
     """
     - **message**: 사용자가 입력한 메시지
@@ -326,7 +326,7 @@ async def invoke_supervisor_agent(
     state = {
         "messages": [HumanMessage(content=request.message)],
         "team_id": request.team_id,
-        "user_id": 999, # 테스트용 하드코딩 ID
+        "user_id": current_user.id,
         "api_tokens": {}, # TODO: 토큰 정보 필요시 crud에서 조회하여 추가
     }
     
@@ -334,7 +334,7 @@ async def invoke_supervisor_agent(
         agent_config = AgentConfig(
             messages=[HumanMessage(content=request.message)],
             thread_id=1,
-            user_id=999,
+            user_id=current_user.id,
             team_id=request.team_id,
             api_tokens={}
         )

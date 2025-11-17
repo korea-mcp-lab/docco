@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Body
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List
+from typing import List, Optional
 from app.db.session import get_db_session
 from app.crud import crud_team, crud_token
 from app.core.auth import get_current_user
@@ -407,7 +407,8 @@ async def update_team_invite_url(
 SOURCE_NAMES = {
     TokenSource.NOTION: "노션",
     TokenSource.GITHUB: "GitHub",
-    TokenSource.MATTERMOST: "Mattermost"
+    TokenSource.MATTERMOST: "Mattermost",
+    TokenSource.JIRA: "jira"
 }
 
 
@@ -456,11 +457,15 @@ async def get_token(
     token = await crud_token.get_token_by_team_and_source(
         db, team_id, source
     )
-    
-    if token:
-        return {"data": TokenResponse(has_token=True, api_token=token.api_token)}
-    else:
-        return {"data": TokenResponse(has_token=False)}
+    if not token:
+        return {"has_token": False}
+
+    # JIRA일 경우 email, project_name 포함
+    data = {"has_token": True, "api_token": token.api_token}
+    if source == TokenSource.JIRA:
+        data.update({"email": current_user.email, "project_name": token.project_name})
+
+    return data
 
 
 @router.post(
@@ -473,6 +478,8 @@ async def save_token(
     team_id: int,
     source: TokenSource,
     api_token: str = Body(..., embed=True, description="API 토큰"),
+    project_name: Optional[str] = Body(None, embed=True,
+                                       description="Jira 프로젝트명 (JIRA 전용)"),
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
@@ -506,14 +513,20 @@ async def save_token(
             detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 저장할 권한이 없습니다."
         )
 
-    # 토큰 저장 또는 업데이트
-    existing_token = await crud_token.get_token_by_team_and_source(
-        db, team_id, source
-    )
-    
+    # JIRA일 경우 email과 project_name 필수 확인
+    if source == TokenSource.JIRA:
+        if not current_user.email or not project_name:
+            raise HTTPException(
+                status_code=400,
+                detail="Jira 토큰 저장 시 email과 project_name을 모두 제공해야 합니다."
+            )
+
+    existing_token = await crud_token.get_token_by_team_and_source(db,
+                                                                   team_id,
+                                                                   source)
     token = await crud_token.create_or_update_token(
-        db, team_id, source, api_token
+        db, team_id, source, api_token, project_name=project_name
     )
-    
+
     message = f"{SOURCE_NAMES[source]} 토큰이 {'업데이트' if existing_token else '저장'}되었습니다."
-    return {"data": {"message": message, "team_id": team_id}}
+    return {"message": message, "team_id": team_id}
