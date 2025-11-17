@@ -87,7 +87,7 @@ class HybridRetriever:
         search_results = await search_hybrid(
             query=query,
             team_id=team_id,
-            top_k=top_k * 2,  # 더 많이 가져와서 리랭킹
+            top_k=top_k * 2,
             alpha=alpha or self.alpha
         )
         
