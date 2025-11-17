@@ -1,4 +1,5 @@
 import apiClient from './config';
+import { EventSourcePolyfill } from 'event-source-polyfill';
 
 // 채팅방 인터페이스
 export interface ChatRoom {
@@ -77,7 +78,7 @@ export const sendChatMessage = async (
 ): Promise<SendChatMessageResponse['data']> => {
   try {
     const response = await apiClient.post<SendChatMessageResponse>(
-      `/api/v1/chats/stream/${chatRoomId}/messages`,
+      `/api/v1/chats/post/${chatRoomId}/messages`,
       { content }
     );
     console.log(response.data.data)
@@ -86,6 +87,55 @@ export const sendChatMessage = async (
     console.error('채팅 메시지 전송 실패:', error);
     throw error;
   }
+};
+
+// SSE 스트림 메시지 수신 (실시간)
+export const streamChatMessages = (
+  chatRoomId: number,
+  onMessage: (message: string) => void,
+  onError?: (error: Event) => void,
+  onComplete?: () => void
+): EventSourcePolyfill => {
+  const token = localStorage.getItem('access_token');
+  const baseURL = apiClient.defaults.baseURL || '';
+  
+  // EventSourcePolyfill을 사용하여 Authorization 헤더에 토큰 전달
+  const url = `${baseURL}/api/v1/stream/${chatRoomId}/messages`;
+  
+  const eventSource = new EventSourcePolyfill(url, {
+    headers: {
+      'Authorization': `Bearer ${token}`
+    },
+    heartbeatTimeout: 120000 // 120초 타임아웃 설정
+  });
+  
+  eventSource.onmessage = (event) => {
+    onMessage(event.data);
+    
+    // 그 다음 done 체크하여 연결 종료
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'done') {
+        if (onComplete) {
+          onComplete();
+        }
+        eventSource.close();
+      }
+    } catch {
+      // JSON 파싱 실패시 무시
+    }
+  };
+  
+  eventSource.onerror = (error) => {
+    console.error('❌ SSE 에러:', error);
+    if (onError) {
+      onError(error as Event);
+    }
+    // 에러 발생 시 연결 종료
+    eventSource.close();
+  };
+  
+  return eventSource;
 };
 
 // 새 채팅방 생성 요청 인터페이스

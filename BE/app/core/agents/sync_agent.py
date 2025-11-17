@@ -2,6 +2,7 @@
 Notion → 문서 분류 → 임베딩 저장(Pinecone)
 LangGraph StateGraph로 구성된 Sync Agent
 """
+import os
 import asyncio
 from typing import Dict, Any, List, Optional
 from datetime import datetime

@@ -1,9 +1,8 @@
-
 import { useState, useRef, useEffect } from 'react';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import { getTypeIcon, getTypeName } from '../../utils/documentUtils';
-import { getChatMessages, sendChatMessage, createChatRoom, type ChatMessage } from '../../api/chats';
+import { getChatMessages, sendChatMessage, createChatRoom, streamChatMessages, type ChatMessage } from '../../api/chats';
 import { formatTimeAgo } from '../../utils/dateFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 import NewChatModal from './NewChatModal';
@@ -19,6 +18,7 @@ interface Message {
   role: 'user' | 'ai';
   content: string;
   created_at: string;
+  isStreaming?: boolean;
   sources?: Array<{
     title: string;
     type: string;
@@ -33,6 +33,7 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
   const { teamId } = useParams();
   const navigate = useNavigate();
 
@@ -44,6 +45,109 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     scrollToBottom();
   }, [messages]);
 
+  // SSE 연결을 시작하는 함수
+  const connectSSE = (chatId: number, aiMessageId?: string) => {
+    const eventSource = streamChatMessages(
+      chatId,
+      (message) => {
+        try {
+          const data = JSON.parse(message);         
+          
+          // content 타입 - AI 최종 응답
+          if (data.type === 'content') {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId
+                  ? { ...msg, content: data.content }
+                  : msg
+              ));
+          }
+          
+          // tool_call 타입 - 도구 사용 중 메시지로 대체
+          else if (data.type === 'tool_call') {
+            let toolInfo = '도구';
+            if (data.tool_calls && Array.isArray(data.tool_calls) && data.tool_calls.length > 0) {
+              const toolNames = data.tool_calls.map((tc: { name: string }) => tc.name).join(', ');
+              toolInfo = toolNames;
+            }
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: `⚙️ 도구 사용 중: ${toolInfo}...` }
+                  : msg
+              )
+            );
+          }
+          
+          // thinking 타입 - 생각하는 중 메시지로 대체
+          else if (data.type === 'thinking') {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: '💭 생각하는 중...' }
+                  : msg
+              )
+            );
+          }
+          
+          // tool_result 타입 - 도구 실행 완료 메시지로 대체
+          else if (data.type === 'tool_result') {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: '✅ 도구 실행 완료' }
+                  : msg
+              )
+            );
+          }
+          
+          // error 타입 - 에러 발생
+          else if (data.type === 'error' && data.message) {
+            setMessages(prev => 
+              prev.map(msg => 
+                msg.id === aiMessageId 
+                  ? { ...msg, content: `❌ 오류 발생:\n${data.message}`, isStreaming: false }
+                  : msg
+              )
+            );
+            setIsLoading(false);
+          }
+          
+          // 기타 타입 - 로그만 남김
+          else {
+            console.log('📋 기타 메시지:', data.type);
+          }
+        } catch (e) {
+          console.error('메시지 파싱 실패:', e);
+        }
+      },
+      (error) => {
+        console.error('❌ SSE 에러:', error);
+        if (aiMessageId) {
+          setIsLoading(false);
+        }
+      },
+      () => {
+        console.log('✅ 메시지 스트림 완료 - done 수신');
+        if (aiMessageId) {
+          setMessages(prev => 
+            prev.map(msg => 
+              msg.id === aiMessageId 
+                ? { ...msg, isStreaming: false }
+                : msg
+            )
+          );
+          setIsLoading(false);
+        }
+        
+        // done 받으면 연결 종료 (재연결 안 함)
+        eventSourceRef.current = null;
+      }
+    );
+    
+    eventSourceRef.current = eventSource;
+  };
+
   useEffect(() => {
     // 선택된 채팅에 따라 메시지 로드
     if (selectedChatId) {
@@ -52,6 +156,14 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
       // 새 채팅 시작
       setMessages([]);
     }
+    
+    // 클린업: 채팅방 나갈 때 연결 종료
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+    };
   }, [selectedChatId]);
 
   const loadChatMessages = async (chatId: string) => {
@@ -80,7 +192,6 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
   };
 
 
-
   const handleSendMessage = async () => {
     if (!inputValue.trim() || isLoading || !selectedChatId) return;
 
@@ -98,20 +209,35 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     setInputValue('');
     setIsLoading(true);
 
+    // AI 응답을 위한 빈 메시지 추가 (스트리밍으로 채워질 예정)
+    const aiMessageId = `ai-${Date.now()}`;
+    const aiMessage: Message = {
+      id: aiMessageId,
+      chat_room_id: Number(selectedChatId),
+      role: 'ai',
+      content: '',
+      created_at: new Date().toISOString(),
+      isStreaming: true
+    };
+    setMessages(prev => [...prev, aiMessage]);
+
     try {
+      // 기존 연결 종료
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+
       // API로 메시지 전송
-      const response = await sendChatMessage(Number(selectedChatId), messageContent);
-      
-      // 응답이 오면 메시지 목록 새로고침 (stream_url을 통해 실시간 업데이트할 수도 있음)
-      await loadChatMessages(selectedChatId);
-      
-      console.log('메시지 전송 성공:', response);
+      await sendChatMessage(Number(selectedChatId), messageContent);
+
+      connectSSE(Number(selectedChatId), aiMessageId);
     } catch (error) {
       console.error('메시지 전송 실패:', error);
-      // 에러 발생 시 사용자에게 알림
       alert('메시지 전송에 실패했습니다. 다시 시도해주세요.');
-    } finally {
       setIsLoading(false);
+      // AI 메시지 제거
+      setMessages(prev => prev.filter(msg => msg.id !== aiMessageId));
     }
   };
 
@@ -150,9 +276,11 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
     <div className="h-full flex flex-col">
       {/* 채팅 헤더 */}
       <div className="px-6 py-4 border-b border-gray-200 bg-white">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">AI 어시스턴트</h1>
-          <p className="text-gray-600 mt-1">프로젝트에 대해 궁금한 모든 것을 질문하고 정확한 답변을 받아보세요</p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">AI 어시스턴트</h1>
+            <p className="text-gray-600 mt-1">프로젝트에 대해 궁금한 모든 것을 질문하고 정확한 답변을 받아보세요</p>
+          </div>
         </div>
       </div>
 
@@ -193,7 +321,12 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
                           ? 'bg-primary text-white' 
                           : 'bg-white border border-gray-200'
                       }`}>
-                        <div className="whitespace-pre-wrap">{message.content}</div>
+                        <div className="whitespace-pre-wrap">
+                          {message.content}
+                          {message.isStreaming && (
+                            <span className="inline-block w-2 h-4 bg-gray-400 ml-1 animate-pulse"></span>
+                          )}
+                        </div>
                       </div>
                       
                       {message.sources && message.sources.length > 0 && (
@@ -223,24 +356,7 @@ export default function ChatView({ selectedChatId, onNewChatCreated }: ChatViewP
               </div>
             ))}
             
-            {isLoading && (
-              <div className="flex justify-start">
-                <div className="max-w-3xl">
-                  <div className="flex items-start space-x-3">
-                    <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center">
-                      <i className="ri-robot-line text-gray-600 text-sm"></i>
-                    </div>
-                    <div className="bg-white border border-gray-200 rounded-lg p-4">
-                      <div className="flex items-center space-x-2">
-                        <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
-                        <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                        <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+
             
             <div ref={messagesEndRef} />
           </div>

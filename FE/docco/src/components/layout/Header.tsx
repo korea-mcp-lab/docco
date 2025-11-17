@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../common/Button';
 import logoImg from '../../assets/logo.png';
-import { logout } from '../../api/auth';
+import { logout, ssafyLogin } from '../../api/auth';
 import { useAuthStore } from '../../store/useAuthStore';
 
 interface HeaderProps {
@@ -88,7 +88,7 @@ export default function Header({ teamId }: HeaderProps) {
               )}
             </div>
           ) : (
-            <Button size="sm">
+            <Button size="sm" onClick={ssafyLogin}>
               로그인
             </Button>
           )}

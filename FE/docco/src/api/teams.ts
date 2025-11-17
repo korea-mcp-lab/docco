@@ -87,6 +87,17 @@ export const createTeamInviteUrl = async (teamId: number): Promise<string> => {
   }
 };
 
+// 팀 초대 URL 재발급
+export const updateTeamInviteUrl = async (teamId: number): Promise<string> => {
+  try {
+    const response = await apiClient.patch<InviteUrlResponse>(`/api/v1/teams/${teamId}/invite-url`);
+    return response.data.data.inviteUrl;
+  } catch (error) {
+    console.error('초대 URL 재발급 실패:', error);
+    throw error;
+  }
+};
+
 // 초대 코드로 팀 정보 조회
 export const getTeamByInviteCode = async (inviteCode: string): Promise<Team> => {
   try {

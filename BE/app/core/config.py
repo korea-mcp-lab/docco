@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     OPENAI_API_KEY: str | None = None
     OPENAI_API_BASE: str | None = None
-    OPENAI_MODEL: str | None = "gpt-5"
+    OPENAI_MODEL: str | None = "gpt-5-mini"
 
     NOTION_API_KEY: str | None = None
     GITHUB_API_TOKEN: str | None = None
@@ -71,21 +71,21 @@ class Settings(BaseSettings):
     PINECONE_INDEX_NAME: str | None = None
 
     # JIRA 설정
-    jira_server: Optional[str] = None
-    jira_email: Optional[str] = None
-    jira_api_token: Optional[str] = None
-    jira_proj_name: Optional[str] = None
+    JIRA_SERVER: Optional[str] = None
+    JIRA_EMAIL: Optional[str] = None
+    JIRA_API_TOKEN: Optional[str] = None
+    JIRA_PROJ_NAME: Optional[str] = None
 
     # Mattermost 설정
-    mattermost_api_url: Optional[str] = None
-    mattermost_url: Optional[str] = None
-    mattermost_bot_token: Optional[str] = None
+    MATTERMOST_API_URL: Optional[str] = None
+    MATTERMOST_URL: Optional[str] = None
+    MATTERMOST_BOT_TOKEN: Optional[str] = None
 
     # Langsmith 설정
-    langsmith_api_key: Optional[str] = None
-    langsmith_tracing: Optional[str] = None
-    langsmith_endpoint: Optional[str] = None
-    langsmith_project: Optional[str] = None
+    LANGSMITH_TRACING: str | None = None
+    LANGSMITH_ENDPOINT: str | None = None
+    LANGSMITH_API_KEY: str | None = None
+    LANGSMITH_PROJECT: str | None = None
 
     class Config:
         env_file = f".env.{ENV}"
