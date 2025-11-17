@@ -71,11 +71,13 @@ class GraphRunner:
             model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
             temperature=0.2,
             api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
         )
         classifier = ChatOpenAI(
             model=os.getenv("OPENAI_CLASSIFIER_MODEL", "gpt-4o-mini"),
             temperature=0.0,
             api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
         )
 
         executor_agent, executor_memory = build_docco_graph(settings, root)

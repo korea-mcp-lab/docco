@@ -18,6 +18,7 @@ class Settings:
     """서버 동작에 필요한 환경 설정."""
 
     openai_api_key: Optional[str]
+    openai_base_url: Optional[str]
     workspace_root: Path
     langsmith_project: Optional[str]
     langsmith_api_key: Optional[str]
@@ -40,6 +41,7 @@ def get_settings() -> Settings:
 
     return Settings(
         openai_api_key=os.getenv("OPENAI_API_KEY"),
+        openai_base_url=os.getenv("OPENAI_BASE_URL"),
         workspace_root=workspace_env,
         langsmith_project=langsmith_project,
         langsmith_api_key=langsmith_api_key,

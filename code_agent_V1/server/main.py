@@ -13,6 +13,14 @@ from server.graph.runner import GraphRunner, GraphResult, graph_runner
 from server.schemas import ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+if not any(isinstance(handler, logging.StreamHandler) for handler in logger.handlers):
+    stream_handler = logging.StreamHandler()
+    stream_handler.setFormatter(
+        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    )
+    logger.addHandler(stream_handler)
+logger.propagate = False
 
 
 @asynccontextmanager
@@ -79,6 +87,17 @@ async def chat_endpoint(
         "conversation_id": request.conversation_id,
     }
 
+    input_text = (payload["input"] or "").replace("\n", " ")
+    input_preview = input_text[:120]
+    input_ellipsis = "…" if len(input_text) > len(input_preview) else ""
+    logger.info(
+        "📨 /chat 요청 수신 — conversation=%s workspace=%s input='%s%s'",
+        payload["conversation_id"],
+        payload["workspace"],
+        input_preview,
+        input_ellipsis,
+    )
+
     try:
         result: GraphResult = await runner.ainvoke(payload)
     except NotImplementedError as exc:
@@ -86,6 +105,17 @@ async def chat_endpoint(
     except Exception as exc:  # pylint: disable=broad-except
         logger.exception("LangGraph 실행 중 오류가 발생했습니다.")
         raise HTTPException(status_code=500, detail="LangGraph 실행 실패") from exc
+
+    output_text = (result.output or "").replace("\n", " ")
+    output_preview = output_text[:120]
+    output_ellipsis = "…" if len(output_text) > len(output_preview) else ""
+    logger.info(
+        "✅ /chat 응답 완료 — conversation=%s trace=%s output_preview='%s%s'",
+        result.conversation_id,
+        result.trace_id,
+        output_preview,
+        output_ellipsis,
+    )
 
     return ChatResponse(
         output=result.output,

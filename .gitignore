@@ -190,3 +190,12 @@ BE/.env.dev
 BE/.env.local
 BE/SUPERAPP-User-S13P31A404-Key.pem
 *.json
+
+# Python version (pyenv)
+.python-version
+
+# Node.js dependencies
+node_modules/
+
+# TypeScript build output
+out/
