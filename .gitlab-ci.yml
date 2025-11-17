@@ -44,7 +44,7 @@ agent-deploy:
     IMAGE_NAME: docco-agent-app
   script:
     - echo $ENV_MODE
-    - cd code_agent_v1
+    - cd code_agent_V1
     - docker build -t $IMAGE_NAME .
     - docker rm -f $CONTAINER_NAME || true
     - |
