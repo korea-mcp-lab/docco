@@ -71,7 +71,7 @@ def get_llm_client() -> ChatOpenAI:
             model_provider="openai",
             api_key=settings.OPENAI_API_KEY,
             base_url=settings.OPENAI_API_BASE,
-            temperature=0.4
+            temperature=0.2
         )
     return _llm_client
 
@@ -140,19 +140,19 @@ def build_context_node(state: RAGAgentState) -> RAGAgentState:
     contexts = []
     references = []
     
-    for idx, result in enumerate(search_results[:3], 1):
+    for idx, result in enumerate(search_results[:5], 1):
         context = (
             f"**문서 제목**: {result.title}\n"
             f"**문서 유형**: {result.doc_type}\n"
             f"**최종 점수**: {result.final_score:.3f}\n"
             f"**검색 소스**: {result.source}\n"
-            f"**내용**: {result.content[:500]}\n"
+            f"**내용**: {result.content[:800]}\n"
             f"**출처**: {result.url}\n"
         )
         contexts.append(context)
         references.append(result.title)
         
-        print(f"  ✓ [{idx}/3] {result.title[:40]} "
+        print(f"  ✓ [{idx}/5] {result.title[:40]} "
               f"(score: {result.final_score:.3f}, source: {result.source})")
     
     context_text = "\n\n---\n\n".join(contexts)

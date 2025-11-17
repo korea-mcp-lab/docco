@@ -1,0 +1,5 @@
+# RAGAS 평가용 패키지
+ragas>=0.1.0
+datasets>=2.14.0
+pandas>=2.0.0
+cohere>=4.0.0
