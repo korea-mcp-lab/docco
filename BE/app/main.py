@@ -5,14 +5,14 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sshtunnel import SSHTunnelForwarder
 
-from app.api.v1.endpoints import auths, documents, teams, chats, docco, streaming
+from app.api.v1.endpoints import auths, documents, teams, chats, docco, streaming, mattermost
 from app.db.session import db_engine 
 from app.db.base import Base        
 from app.core import error_handlers
 
 from app.core.config import settings
 import asyncio
-
+import httpx
 
 tunnel = None
 
@@ -43,12 +43,21 @@ async def lifespan(app: FastAPI):
     async with db_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all) 
     print("[STARTUP] 데이터베이스 준비 완료.")
-    
+
+    # 🔶 Mattermost HTTP Client 초기화
+    print("[STARTUP] Mattermost HTTP Client 초기화 중...")
+    app.state.mattermost_http_client = httpx.AsyncClient(timeout=10.0)
+    print("[STARTUP] Mattermost Client 준비 완료.")
     yield
     
     # --- ⬇️ 애플리케이션 종료(Shutdown) 로직 ⬇️ ---
     print("[SHUTDOWN] 데이터베이스 엔진 종료 중...")
     await db_engine.dispose()
+
+    # 🔶 Mattermost client close
+    print("[SHUTDOWN] Mattermost Client 종료 중...")
+    await app.state.mattermost_http_client.aclose()
+    print("[SHUTDOWN] Mattermost Client 종료 완료.")
 
     if tunnel and tunnel.is_active:
         print("[SHUTDOWN] SSH 터널 닫는 중...")
@@ -79,6 +88,7 @@ app.include_router(teams.router, prefix="/teams")
 app.include_router(chats.router, prefix="/chats")
 app.include_router(docco.router, prefix="/docco")
 app.include_router(documents.router, prefix="/docs")
+app.include_router(mattermost.router, prefix="/mm")
 
 app.add_middleware(
     CORSMiddleware, 
