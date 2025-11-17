@@ -29,6 +29,32 @@ backend-deploy:
         --env-file /home/ubuntu/infra/.env.dev \
         $IMAGE_NAME
 
+agent-deploy:
+  stage: deploy
+  image: docker:28.5.1
+  tags:
+    - agent
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      changes:
+        - code_agent_v1/**/*
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    CONTAINER_NAME: docco-agent-app
+    IMAGE_NAME: docco-agent-app
+  script:
+    - echo $ENV_MODE
+    - cd code_agent_v1
+    - docker build -t $IMAGE_NAME .
+    - docker rm -f $CONTAINER_NAME || true
+    - |
+      docker run -d \
+        --name $CONTAINER_NAME \
+        -p 8002:8000 \
+        -e ENV=dev \
+        -v /home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:/home/ubuntu/infra/SUPERAPP-User-S13P31A404-Key.pem:ro \
+        --env-file /home/ubuntu/infra/.env.dev \
+        $IMAGE_NAME
 
 
 
