@@ -552,7 +552,7 @@ If analysis shows "멀티 에이전트 전환" + "API 통합" tasks:
                         # 이미 처리됨 (위의 로직에서)
                         pass
                     else:
-                        logger.warning(f"[{`agent_name}] 고아 ToolMessage 제거 (tool_call_id: {msg.tool_call_id})")
+                        logger.warning(f"[{agent_name}] 고아 ToolMessage 제거 (tool_call_id: {msg.tool_call_id})")
                     i += 1
                     continue
                 
