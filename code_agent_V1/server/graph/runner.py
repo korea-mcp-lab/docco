@@ -615,7 +615,8 @@ class GraphRunner:
         progress.append("🧱 프로젝트 스캐폴드 생성을 실행합니다.")
 
         conversation_id = state.get("metadata", {}).get("conversation_id", uuid.uuid4().hex)
-        thread_id = f"{conversation_id}:project"
+        # conversation_id를 그대로 thread_id로 사용하여 대화 히스토리 유지
+        thread_id = conversation_id
         messages = [
             SystemMessage(content=DOC_CO_SYSTEM_PROMPT),
             HumanMessage(
@@ -651,7 +652,8 @@ class GraphRunner:
         progress.append("🔍 프로젝트 구조 분석을 시작합니다.")
 
         conversation_id = state.get("metadata", {}).get("conversation_id", uuid.uuid4().hex)
-        thread_id = f"{conversation_id}:analysis"
+        # conversation_id를 그대로 thread_id로 사용하여 대화 히스토리 유지
+        thread_id = conversation_id
         messages = [
             SystemMessage(content=DOC_CO_SYSTEM_PROMPT),
             HumanMessage(
@@ -688,7 +690,8 @@ class GraphRunner:
         progress.append("💬 일반 대화를 처리합니다.")
 
         conversation_id = state.get("metadata", {}).get("conversation_id", uuid.uuid4().hex)
-        thread_id = f"{conversation_id}:general"
+        # conversation_id를 그대로 thread_id로 사용하여 대화 히스토리 유지
+        thread_id = conversation_id
         messages = [
             SystemMessage(content=DOC_CO_SYSTEM_PROMPT),
             HumanMessage(content=request),
@@ -956,16 +959,60 @@ class GraphRunner:
     def _invoke_executor(self, messages: List[BaseMessage], thread_id: str, intent: str) -> tuple[str, Optional[str]]:
         if self._executor_agent is None:
             raise RuntimeError("실행 에이전트가 초기화되지 않았습니다.")
+        
+        # 체크포인트에서 이전 메시지 로드
+        existing_messages: List[BaseMessage] = []
+        config = {"configurable": {"thread_id": thread_id}}
+        
+        try:
+            # 그래프 인스턴스에서 체크포인트 상태 가져오기
+            checkpoint_state = self._executor_agent.get_state(config)
+            if checkpoint_state and checkpoint_state.values:
+                existing_messages = checkpoint_state.values.get("messages", [])
+        except Exception:
+            # 체크포인트가 없거나 오류가 발생하면 빈 리스트 사용
+            existing_messages = []
+        
+        # 이전 메시지와 새 메시지 병합
+        # SystemMessage는 한 번만 포함 (새 메시지에 있으면 새 것으로 교체)
+        merged_messages: List[BaseMessage] = []
+        system_message: Optional[SystemMessage] = None
+        
+        # 새 메시지에서 SystemMessage 추출
+        for msg in messages:
+            if isinstance(msg, SystemMessage):
+                system_message = msg
+                break
+        
+        # 이전 메시지에서 SystemMessage가 아닌 메시지만 추가
+        for msg in existing_messages:
+            if not isinstance(msg, SystemMessage):
+                merged_messages.append(msg)
+        
+        # SystemMessage 추가 (새 것이 있으면 새 것으로, 없으면 이전 것 유지)
+        if system_message:
+            merged_messages.insert(0, system_message)
+        else:
+            # 이전 메시지에서 SystemMessage 찾기
+            for msg in existing_messages:
+                if isinstance(msg, SystemMessage):
+                    merged_messages.insert(0, msg)
+                    break
+        
+        # 새 HumanMessage 추가
+        for msg in messages:
+            if isinstance(msg, HumanMessage):
+                merged_messages.append(msg)
+        
         state: Dict[str, Any] = {
-            "messages": messages,
+            "messages": merged_messages,
             "workspace": str(self._workspace_root),
             "conversation_id": thread_id,
             "intent": intent,
         }
-        config = {"configurable": {"thread_id": thread_id}}
         result = self._executor_agent.invoke(state, config=config)
-        messages = result.get("messages", [])
-        ai_messages = [msg for msg in messages if isinstance(msg, AIMessage)]
+        result_messages = result.get("messages", [])
+        ai_messages = [msg for msg in result_messages if isinstance(msg, AIMessage)]
         output = ai_messages[-1].content if ai_messages else ""
         trace_id = result.get("run_id") or result.get("trace_id")
         return output, trace_id

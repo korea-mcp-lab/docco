@@ -27,8 +27,12 @@ function openChatPanel(context: vscode.ExtensionContext): void {
 
   panel.webview.html = getWebviewHtml();
 
-  const session = new LangGraphSession();
   const workspaceRoot = workspaceFolder.uri.fsPath;
+  const session = new LangGraphSession(
+    undefined,
+    workspaceRoot,
+    context.workspaceState
+  );
 
   const postBot = (text: string) => postBotMessage(panel, text);
   let executeRequestFn:
@@ -212,14 +216,14 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       }
 
       if (userText === "/clear") {
-        session.reset();
+        await session.reset();
         panel.webview.postMessage({ type: "clear" });
         postBot("✅ 대화 기록을 모두 삭제했습니다.");
         return;
       }
 
       if (userText === "/reset") {
-        session.reset();
+        await session.reset();
         postBot("♻️ LangGraph 세션을 초기화했습니다. 새롭게 시작해볼까요?");
         return;
       }
@@ -234,7 +238,8 @@ function openChatPanel(context: vscode.ExtensionContext): void {
     }
   });
 
-  panel.onDidDispose(() => session.reset());
+  // 패널이 닫혀도 세션은 유지 (conversationId는 storage에 저장됨)
+  // panel.onDidDispose()에서 session.reset() 제거
 }
 
 function postBotMessage(panel: vscode.WebviewPanel, text: string): void {
