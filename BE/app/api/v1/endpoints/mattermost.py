@@ -1,4 +1,6 @@
 from typing import Optional
+
+from app.utils.encryption import encrypt_value
 from app.utils.mattermost_client import MattermostClient
 from app.schemas.mattermost import SummarizeRequest, SummarizeResponse, ChatHistoryItem
 from app.core.config import get_setting, Settings
@@ -32,7 +34,6 @@ def get_mattermost_client(
 )
 async def handle_register_channel(
     db: AsyncSession = Depends(get_db_session),
-    mm_client: MattermostClient = Depends(get_mattermost_client),
     channel_id: str = Form(...),
     user_id: str = Form(...),
     user_name: str = Form(...),
@@ -77,7 +78,7 @@ async def handle_register_channel(
 
     if existing_token:
         # UPDATE
-        existing_token.api_token = channel_id
+        existing_token.channel_id = encrypt_value(channel_id)
         await db.commit()
         message_action = "업데이트"
     else:
@@ -85,7 +86,7 @@ async def handle_register_channel(
         new_token = Token(
             teamId=docco_team.id,
             source=TokenSource.MATTERMOST,
-            api_token=channel_id
+            channel_id=encrypt_value(channel_id)
         )
         db.add(new_token)
         await db.commit()

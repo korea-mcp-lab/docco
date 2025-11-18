@@ -17,11 +17,11 @@ class Token(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     teamId = Column(Integer, ForeignKey("team.id"), nullable=False)
     source = Column(Enum(TokenSource), nullable=False)
-    api_token = Column(String(255), nullable=True)
+    api_token = Column(String(1024), nullable=True)
 
     # JIRA 전용 컬럼
-    project_name = Column(String(255), nullable=True)
+    project_name = Column(String(1024), nullable=True)
 
-    channel_id = Column(String(255), nullable=True)
-    webhook_url = Column(String(255), nullable=True)
+    channel_id = Column(String(1024), nullable=True)
+    webhook_url = Column(String(1024), nullable=True)
     team = relationship("Team", back_populates="tokens")
