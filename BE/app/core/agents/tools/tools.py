@@ -21,11 +21,6 @@ from app.core.agents.tools.platforms.discord_tools import (
     discord_get_messages
 )
 
-# Slack 도구
-from app.core.agents.tools.platforms.slack_tools import (
-    slack_send_message,
-    slack_get_channel_messages
-)
 
 # Jira 도구
 from app.core.agents.tools.platforms.jira_tools import (
@@ -71,10 +66,7 @@ ALL_TOOLS: List[BaseTool] = [
     # Discord 도구 (2개)
     discord_send_message,
     discord_get_messages,
-    
-    # Slack 도구 (2개)
-    slack_send_message,
-    slack_get_channel_messages,
+
     
     # Jira 도구 (5개)
     jira_list_projects,
