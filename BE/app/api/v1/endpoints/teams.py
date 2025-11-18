@@ -9,12 +9,12 @@ from app.db.session import get_db_session
 from app.models.tokens import TokenSource
 from app.schemas.response import SuccessResponse
 from app.schemas.teams import (
-    TeamCreate,
-    TeamRead,
-    TeamUpdate,
-    TeamInviteUrl,
-    TokenResponse,
-    TeamMember
+  TeamCreate,
+  TeamRead,
+  TeamUpdate,
+  TeamInviteUrl,
+  TokenResponse,
+  TeamMember
 )
 
 router = APIRouter()
@@ -485,12 +485,9 @@ async def save_token(
     team_id: int,
     source: TokenSource,
     api_token: Optional[str] = Body(None, embed=True, description="API 토큰"),
-    project_name: Optional[str] = Body(None, embed=True,
-                                       description="Jira 프로젝트명 (JIRA 전용)"),
-    channel_id: Optional[str] = Body(None, embed=True,
-                                     description="Discord 채널 ID (Discord 전용)"),
-    webhook_url: Optional[str] = Body(None, embed=True,
-                                      description="Discord Webhook URL (Discord 전용)"),
+    project_name: Optional[str] = Body(None, embed=True),
+    channel_id: Optional[str] = Body(None, embed=True),
+    webhook_url: Optional[str] = Body(None, embed=True),
     current_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):

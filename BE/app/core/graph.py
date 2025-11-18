@@ -147,9 +147,6 @@ class Supervisor:
         state["next_agent"] = "final"
         return state
 
-    # ---------------------------------------------------------------
-    # Analyze Agent (LLM only)
-    # ---------------------------------------------------------------
     def _analyze_node(self, state: SupervisorState):
 
         reply = self.worker_llm.invoke(
@@ -163,9 +160,6 @@ class Supervisor:
         state["next_agent"] = "final"
         return state
 
-    # ---------------------------------------------------------------
-    # Fetch Agent (LLM → Tool) - interrupt 없이 사용
-    # ---------------------------------------------------------------
     def _fetch_graph(self):
 
         # tools-aware LLM
@@ -186,9 +180,6 @@ class Supervisor:
 
         return fetch_graph.compile(checkpointer=self.checkpointer)
 
-    # ---------------------------------------------------------------
-    # Send Agent (confirm → tools)  🔥 LLM 없이 바로 Tool 실행
-    # ---------------------------------------------------------------
     def _send_graph(self):
         """
         SendAgent:
@@ -489,7 +480,6 @@ class Supervisor:
         return result
 
 
-# ---------------------------------------------------------------
 super_visor = Supervisor()
 
 

@@ -5,6 +5,7 @@ from sqlalchemy.future import select
 
 from app.models.tokens import Token
 from app.models.tokens import TokenSource
+from app.utils.encryption import encrypt_value, decrypt_value
 
 
 async def get_tokens_by_team(
@@ -19,10 +20,11 @@ async def get_tokens_by_team(
   api_tokens_dict: Dict[TokenSource, str] = {}
 
   for token_obj in all_tokens_list:
+    # <<< 수정됨: token_obj.api_token을 복호화합니다.
+    decrypted_token = decrypt_value(token_obj.api_token)
     if token_obj.source and token_obj.api_token:
       dict_key = token_obj.source
-      api_tokens_dict[dict_key] = token_obj.api_token
-
+      api_tokens_dict[dict_key] = decrypted_token
   return api_tokens_dict
 
 
@@ -64,24 +66,32 @@ async def create_or_update_token(
   Returns:
       Token 객체
   """
+  # encrypt_value 함수가 None은 None으로 반환해줍니다.
+  encrypted_api_token = encrypt_value(api_token)
+  encrypted_project_name = encrypt_value(project_name)
+  encrypted_channel_id = encrypt_value(channel_id)
+  encrypted_webhook_url = encrypt_value(webhook_url)
+
   # 기존 토큰 조회
   token = await get_token_by_team_and_source(db, team_id, source)
 
   if token:
-    token.api_token = api_token if api_token is not None else token.api_token
-    token.channel_id = channel_id if channel_id is not None else token.channel_id  # Null 허용
+    # <<< 수정됨: 'api_token is not None' 체크는 유지하고, 암호화된 값을 할당합니다.
+    token.api_token = encrypted_api_token if api_token is not None else token.api_token
+    token.channel_id = encrypted_channel_id if channel_id is not None else token.channel_id
+
     if source == TokenSource.JIRA:
-      token.project_name = project_name if project_name is not None else token.project_name
+      token.project_name = encrypted_project_name if project_name is not None else token.project_name
     if source == TokenSource.DISCORD:
-      token.webhook_url = webhook_url if webhook_url is not None else token.webhook_url
+      token.webhook_url = encrypted_webhook_url if webhook_url is not None else token.webhook_url
   else:
     token = Token(
         teamId=team_id,
         source=source,
-        api_token=api_token,
-        project_name=project_name if source == TokenSource.JIRA else None,
-        channel_id=channel_id,  # Null 허용
-        webhook_url=webhook_url if source == TokenSource.DISCORD else None
+        api_token=encrypted_api_token,
+        project_name=encrypted_project_name if source == TokenSource.JIRA else None,
+        channel_id=encrypted_channel_id,
+        webhook_url=encrypted_webhook_url if source == TokenSource.DISCORD else None
     )
     db.add(token)
 
