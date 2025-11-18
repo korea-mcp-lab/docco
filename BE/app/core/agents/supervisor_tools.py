@@ -15,7 +15,7 @@ from app.core.agents.tools.platforms.notion_tools import (
     notion_create_page
 )
 from app.core.agents.tools.platforms.github_tools import github_create_issue, github_list_issues, github_get_repo_info
-from app.core.agents.tools.platforms.slack_tools import slack_post_message, slack_list_channels, slack_get_channel_messages
+from app.core.agents.tools.platforms.slack_tools import slack_send_message, slack_list_channels, slack_get_channel_messages
 from app.core.agents.tools.platforms.mattermost_tools import mattermost_read_channel, mattermost_send_message, mattermost_list_channels
 from app.core.agents.tools.platforms.jira_tools import jira_create_issue, jira_search_issues, jira_update_issue, jira_add_comment
 
@@ -36,7 +36,7 @@ AVAILABLE_TOOLS = {
     "github_list_issues": github_list_issues,
     "github_get_repo_info": github_get_repo_info,
     # Slack
-    "slack_post_message": slack_post_message,
+    "slack_send_message": slack_send_message,
     "slack_list_channels": slack_list_channels,
     "slack_get_channel_messages": slack_get_channel_messages,
     # Mattermost

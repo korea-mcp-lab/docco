@@ -6,14 +6,14 @@ from typing import List
 from langchain_core.tools import BaseTool
 
 # Import specific tools for sending
-from app.core.agents.tools.platforms.slack_tools import slack_post_message
+from app.core.agents.tools.platforms.slack_tools import slack_send_message
 from app.core.agents.tools.platforms.discord_tools import discord_send_message
 from app.core.agents.tools.platforms.mattermost_tools import mattermost_send_message
 
 # SendAgent 전용 도구 목록
 SEND_TOOLS: List[BaseTool] = [
     # Slack 전송
-    slack_post_message,
+    slack_send_message,
     
     # Discord 전송
     discord_send_message,

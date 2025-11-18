@@ -17,8 +17,7 @@ async def get_jira_client(team_id: int, user_id: int, db: AsyncSession) -> JIRA:
         raise HTTPException(status_code=403,
                             detail="해당 팀의 Jira 토큰을 조회할 권한이 없습니다.")
 
-    token = await crud_token.get_token_by_team_and_source(db, team_id,
-                                                          TokenSource.JIRA)
+    token = await crud_token.get_token_by_team_and_source(db, team_id, TokenSource.JIRA)
     if not token or not token.api_token or not token.email:
         raise HTTPException(status_code=404,
                             detail="Jira 토큰 또는 이메일이 존재하지 않습니다.")

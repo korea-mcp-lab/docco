@@ -8,6 +8,11 @@ from app.crud import crud_token
 from app.db.session import get_db_session
 from app.models import TokenSource
 from app.core.config import Settings
+import os 
+
+DISCORD_WEBHOOK_URL=os.getenv("DISCORD_WEBHOOK_URL")
+DISCORD_CHANNEL_ID=os.getenv("DISCORD_CHANNEL_ID")
+DISCORD_BOT_TOKEN=os.getenv("DISCORD_BOT_TOKEN")
 
 async def load_discord_webhook(team_id: int) -> dict:
     """
@@ -30,34 +35,26 @@ async def load_discord_webhook(team_id: int) -> dict:
             "bot_token": Settings.DISCORD_BOT_TOKEN
         }
 
+from langchain_core.tools import tool
+import requests
+import os
+
+DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/1433468237244403803/mLeh8J6w3CEdBMUqPIZ3L21vopT1oTCnmWC4bRBRldLtOIig7qNKO3_VAfGjqcDrz0Rw"
+
 @tool
-async def discord_send_message(
-    team_id: int,
-    message: str,
-) -> str:
-    """Discord 채널에 메시지를 전송합니다.
+def discord_send_message(team_id: int, message: str) -> str:
+    """Discord Webhook으로 메시지를 전송합니다."""
 
-    Args:
-        team_id: 팀의 ID
-        message: 전송할 메시지 내용
-        webhook_url: Discord Webhook URL. .env의 DISCORD_WEBHOOK_URL을 사용하려면 생략 가능
-
-    Returns:
-        전송 결과 메시지
-    """
-    tokens = await load_discord_webhook(team_id)
-    webhook_url = tokens.get("webhook_url")
-
-    if not webhook_url:
-        return "❌ Discord Webhook URL이 없습니다."
+    if not DISCORD_WEBHOOK_URL:
+        return "❌ DISCORD_WEBHOOK_URL이 없습니다."
 
     try:
-        response = requests.post(webhook_url, json={"content": message})
-        if response.status_code == 204:
-            return f"✅ 메시지 전송 성공: {message[:50]}..."
-        return f"❌ 메시지 전송 실패 {response.status_code}: {response.text}"
+        response = requests.post(DISCORD_WEBHOOK_URL, json={"content": message})
+        if response.status_code in (200, 204):
+            return f"✅ Discord 전송 성공: {message}"
+        return f"❌ Discord 전송 실패 {response.status_code}: {response.text}"
     except Exception as e:
-        return f"❌ Discord 메시지 전송 중 오류: {str(e)}"
+        return f"❌ Discord 오류: {e}"
 
 
 @tool
