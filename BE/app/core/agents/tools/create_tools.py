@@ -6,7 +6,7 @@ from typing import List
 from langchain_core.tools import BaseTool
 
 # Import specific tools for creation
-from app.core.agents.tools.platforms.jira_tools import jira_create_issue, jira_update_issue, jira_add_comment
+from app.core.agents.tools.platforms.jira_tools import jira_create_issue, jira_add_comment
 from app.core.agents.tools.platforms.github_tools import github_create_issue
 from app.core.agents.tools.platforms.notion_tools import notion_create_page
 
@@ -14,7 +14,6 @@ from app.core.agents.tools.platforms.notion_tools import notion_create_page
 CREATE_TOOLS: List[BaseTool] = [
     # Jira 생성/수정
     jira_create_issue,
-    jira_update_issue,
     jira_add_comment,
     
     # GitHub 생성

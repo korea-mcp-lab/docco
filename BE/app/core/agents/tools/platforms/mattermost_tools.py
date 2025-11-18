@@ -35,40 +35,27 @@ async def load_mattermost_channel(team_id: int) -> dict:
 @tool(parse_docstring=True)
 async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
     """
-    Retrieves recent messages from a specific team's Mattermost channel.
+        Retrieves recent messages from a specific team's Mattermost channel.
 
-    This tool connects to the Mattermost API using the credentials stored for the given `team_id`.
-    It fetches the latest post history, filters out system messages (e.g., join/leave logs),
-    and resolves user IDs to usernames for better readability.
+        This tool connects to the Mattermost API using the credentials stored for the given team_id.
+        It fetches the latest post history, filters out system messages (e.g., join/leave logs),
+        and resolves user IDs to usernames for better readability.
 
-    Args:
-        team_id (int): The unique identifier of the team in the database.
-            - This is used to look up the Mattermost `channel_id` and `bot_token`.
-            - Example: 15
-        limit (int, optional): The maximum number of messages to retrieve.
-            - Defaults to 20.
-            - Constraints: Recommended range 10-100.
-            - Example: 50
+        Args:
+            team_id (int): The unique identifier of the team in the database. Used to look up the Mattermost channel_id and bot_token. (Example: 15)
+            limit (int, optional): The maximum number of messages to retrieve. Defaults to 20. Recommended range is 10-100. (Example: 50)
 
-    Contextual Usage:
-        - Use this tool when the user asks for a summary of recent discussions (e.g., "What happened in the chat?").
-        - Use this tool to gather context before generating a reply or performing an action.
-        - Do NOT use this tool to send messages (use `mattermost_send_message` instead).
-        - Precondition: The team must have a valid Mattermost configuration in the database.
+        Contextual Usage:
+            Use this tool when the user asks for a summary of recent discussions (e.g., "What happened in the chat?").
+            Use this tool to gather context before generating a reply or performing an action.
+            Do NOT use this tool to send messages (use mattermost_send_message instead).
+            Precondition: The team must have a valid Mattermost configuration in the database.
 
-    Returns:
-        str: A formatted string containing the list of messages or an error description.
-
-        - Success Response Example:
-          "💬 Mattermost 채널 메시지 (전체: 15개, 표시: 15개):
-           • [UserA]: Hello team!
-           • [UserB]: The deployment is finished."
-
-        - Error Handling:
-          - Missing Config: "❌ Mattermost 채널 ID가 DB에 없습니다."
-          - Empty Channel: "📭 Mattermost 채널에 메시지가 없습니다."
-          - API Error: "❌ 채널 메시지 조회 실패: 403 - Forbidden"
-    """
+        Returns:
+            str: A formatted string containing the list of messages or an error description.
+            Success Response Example: "💬 Mattermost 채널 메시지 (전체: 15개, 표시: 15개): • [UserA]: Hello team! ..."
+            Error Handling: Returns specific error messages starting with ❌ if configuration is missing, channel is empty, or API errors occur.
+        """
     try:
         # 1. 설정 로드
         config = await load_mattermost_channel(team_id)
@@ -168,31 +155,25 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
 @tool(parse_docstring=True)
 async def mattermost_send_message(team_id: int, message: str) -> str:
     """
-    Sends a message to a specific team's Mattermost channel.
+        Sends a message to a specific team's Mattermost channel.
 
-    This tool retrieves the Mattermost configuration (channel ID, bot token) associated with the `team_id`
-    from the database and sends the provided text to that channel.
+        This tool retrieves the Mattermost configuration (channel ID, bot token) associated with the `team_id`
+        from the database and sends the provided text to that channel.
 
-    Args:
-        team_id (int): The unique identifier of the team in the database.
-            - Used to find the target Mattermost channel.
-            - Example: 15
-        message (str): The content of the message to send.
-            - Mattermost supports Markdown (e.g., **bold**, `code`, [links](http://...)).
-            - Example: "Deployment **failed**. Please check the logs."
+        Args:
+            team_id (int): The unique identifier of the team in the database. Used to find the target Mattermost channel. (Example: 15)
+            message (str): The content of the message to send. Mattermost supports Markdown (e.g., **bold**, `code`, links). (Example: "Deployment **failed**. Please check the logs.")
 
-    Contextual Usage:
-        - Use this tool to notify users, reply to questions, or report task results.
-        - Do NOT use this tool to read messages (use `mattermost_read_channel` instead).
-        - If the message is long, consider summarizing it or using code blocks for clarity.
+        Contextual Usage:
+            Use this tool to notify users, reply to questions, or report task results.
+            Do NOT use this tool to read messages (use mattermost_read_channel instead).
+            If the message is long, consider summarizing it or using code blocks for clarity.
 
-    Returns:
-        str: A status message indicating success or failure.
-
-        - Success: "✅ Mattermost 메시지 전송 완료\n채널 ID: ...\n메시지 ID: ..."
-        - Failure (Config): "❌ Mattermost 채널 ID가 DB에 없습니다."
-        - Failure (API): "❌ 메시지 전송 실패 (채널 ID: ...): 400 - Bad Request"
-    """
+        Returns:
+            str: A status message indicating success or failure.
+            Success: "✅ Mattermost 메시지 전송 완료..."
+            Failure: Returns specific error messages starting with ❌ if configuration is missing or API errors occur.
+        """
     channel_id = None  # 에러 핸들링 시 참조를 위해 초기화
     try:
         # 1. 설정 로드

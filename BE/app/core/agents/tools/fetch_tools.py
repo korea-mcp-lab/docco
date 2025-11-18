@@ -18,14 +18,9 @@ from app.core.agents.tools.platforms.notion_tools import (
     notion_search_recent_pages,
     notion_search_recent_pages_with_content
 )
-# Import specific tools for fetching
-from app.core.agents.tools.platforms.slack_tools import \
-    slack_get_channel_messages
 
 # FetchAgent 전용 도구 목록
 FETCH_TOOLS: List[BaseTool] = [
-  # Slack 조회
-  slack_get_channel_messages,
 
   # Discord 조회
   discord_get_messages,

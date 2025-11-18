@@ -42,27 +42,20 @@ async def discord_send_message(team_id: int, message: str) -> str:
         and sends the provided `message` payload to that URL.
 
         Args:
-            team_id (int): The unique identifier of the team in the database.
-                - Used to look up the Webhook URL configuration.
-                - Example: 15
-            message (str): The text content to be sent to the Discord channel.
-                - Discord supports Markdown formatting (e.g., **bold**, `code`, > quote).
-                - Keep the message concise if possible.
-                - Example: "Hello! The deployment has finished successfully."
+            team_id (int): The unique identifier of the team in the database. Used to look up the Webhook URL configuration. (Example: 15)
+            message (str): The text content to be sent to the Discord channel. Discord supports Markdown formatting (e.g., **bold**, `code`, > quote). Keep the message concise if possible. (Example: "Hello! The deployment has finished successfully.")
 
         Contextual Usage:
-            - Use this tool ONLY when the user explicitly requests to send a message, notification, or alert to Discord.
-            - Do NOT use this tool to read or retrieve messages.
-            - If the user asks to "reply" to a previous message, use this tool with the reply content.
+            Use this tool ONLY when the user explicitly requests to send a message, notification, or alert to Discord.
+            Do NOT use this tool to read or retrieve messages.
+            If the user asks to "reply" to a previous message, use this tool with the reply content.
 
         Returns:
             str: A status message indicating success or failure.
-
-            - Success: "✅ Discord 전송 성공: {message}"
-            - Failure (Missing Config): "❌ Team ID {id}에 대한 Discord Webhook URL이 설정되지 않았습니다."
-            - Failure (Network/API): "❌ Discord 전송 실패 {status_code}: {error_message}"
+            Success: "✅ Discord 전송 성공: {message}"
+            Failure (Missing Config): "❌ Team ID {id}에 대한 Discord Webhook URL이 설정되지 않았습니다."
+            Failure (Network/API): "❌ Discord 전송 실패 {status_code}: {error_message}"
         """
-
     # 1. DB에서 웹훅 URL 및 설정 로드
     try:
         config = await load_discord_webhook(team_id)
@@ -103,33 +96,19 @@ async def discord_get_messages(
         It fetches the latest message history, including author, timestamp, and content.
 
         Args:
-            team_id (int): The unique identifier of the team in the database.
-                - This is used to look up the Discord `channel_id` and `bot_token`.
-                - Example: 15
-            limit (int, optional): The number of messages to retrieve.
-                - Defaults to 50.
-                - Constraints: Must be between 1 and 100. Discord API limits to 100 per request.
-                - Example: 10
+            team_id (int): The unique identifier of the team in the database. Used to look up the Discord channel_id and bot_token. (Example: 15)
+            limit (int, optional): The number of messages to retrieve. Defaults to 50. Must be between 1 and 100. (Example: 10)
 
         Contextual Usage:
-            - Use this tool when the user asks for a summary of recent chats (e.g., "What are they talking about?", "Summarize the last 10 messages").
-            - Use this tool to get context before performing an action like summarization or sentiment analysis.
-            - Do NOT use this tool to send messages (use `discord_send_message` instead).
-            - Precondition: The team must have a valid Discord `channel_id` and `bot_token` stored in the database.
+            Use this tool when the user asks for a summary of recent chats (e.g., "What are they talking about?", "Summarize the last 10 messages").
+            Use this tool to get context before performing an action like summarization or sentiment analysis.
+            Do NOT use this tool to send messages (use discord_send_message instead).
+            Precondition: The team must have a valid Discord channel_id and bot_token stored in the database.
 
         Returns:
             str: A formatted string containing the list of messages or an error description.
-
-            - Success Response Format:
-              "📬 Recent {count} messages (Channel: {channel_id}):
-               • [UserA] (2024-01-01): Hello world...
-               • [UserB] (2024-01-01): Hi there..."
-
-            - Error Handling:
-              - If configuration is missing: returns "❌ Discord 채널 ID가 없습니다..."
-              - If permission is denied (403): returns "❌ 권한 부족..." (Agent should ask user to check bot permissions).
-              - If channel not found (404): returns "❌ 채널을 찾을 수 없습니다."
-              - If token is invalid (401): returns "❌ Discord Bot Token이 유효하지 않습니다."
+            Success Response Format: "📬 Recent {count} messages (Channel: {channel_id}): • [UserA] (2024-01-01): Hello world..."
+            Error Handling: Returns specific error messages starting with ❌ if configuration is missing, permission is denied (403), channel not found (404), or token is invalid (401).
         """
     try:
         # DB에서 팀의 Discord 정보 로드
