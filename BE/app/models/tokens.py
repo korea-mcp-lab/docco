@@ -7,6 +7,7 @@ class TokenSource(enum.Enum):
     NOTION = "notion"
     MATTERMOST = "mattermost"
     GITHUB = "github"
+    DISCORD = "discord"
 
 class Token(Base):
     __tablename__ = "token"

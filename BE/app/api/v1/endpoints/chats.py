@@ -99,6 +99,7 @@ async def send_message(
     chat_room_id: int,
     message_in: MessageCreate, 
     background_tasks: BackgroundTasks,
+    use_multi_agent: bool = False,  # Multi-Agent 모드 활성화 플래그 (쿼리 파라미터)
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
@@ -124,7 +125,8 @@ async def send_message(
         thread_id=chat_room_id, 
         user_id=current_user.id,
         team_id=db_chat.team_id,
-        api_tokens=api_tokens_dict 
+        api_tokens=api_tokens_dict,
+        use_multi_agent=use_multi_agent  # Multi-Agent 모드 플래그 전달
     )
 
     background_tasks.add_task(

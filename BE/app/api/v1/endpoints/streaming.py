@@ -150,7 +150,8 @@ async def process_and_broadcast_message(
 async def sse_generator(
     room_id: int, 
     user_id: int,
-    db: AsyncSession
+    db: AsyncSession,
+    use_multi_agent: bool = False  # Multi-Agent 모드 플래그 추가
 ):
     # --- 1. 채팅방 접근 권한 확인 ---
     db_chat = await crud_chat.get_chat_room_by_owner(db, room_id, user_id)
@@ -204,11 +205,22 @@ async def sse_generator(
 @router.get("/{chat_room_id}/messages")
 async def stream_chat_events(
     chat_room_id: int,
+    use_multi_agent: bool = False,  # Multi-Agent 모드 활성화 플래그
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
     """
     지정된 채팅방의 실시간 이벤트를 SSE (Server-Sent Events)로 스트리밍합니다.
+    
+    Args:
+        chat_room_id: 채팅방 ID
+        use_multi_agent: True일 경우 Multi-Agent Supervisor 모드로 동작 (기본값: False)
+        current_user: 현재 로그인한 사용자
+        db: 데이터베이스 세션
     """
-    generator = sse_generator(chat_room_id, current_user.id, db)
+    # Multi-Agent 모드 정보를 로그로 출력
+    mode_str = "Multi-Agent" if use_multi_agent else "Single-Agent"
+    print(f"[Streaming] {mode_str} 모드로 채팅방 {chat_room_id} 스트리밍 시작")
+    
+    generator = sse_generator(chat_room_id, current_user.id, db, use_multi_agent)
     return StreamingResponse(generator, media_type="text/event-stream")
