@@ -3,7 +3,6 @@ Notion Tools - Notion API를 활용한 페이지 검색 및 조회
 """
 import os
 import asyncio
-from typing import List, Optional
 from datetime import datetime, timedelta
 from langchain_core.tools import tool
 from notion_client import AsyncClient

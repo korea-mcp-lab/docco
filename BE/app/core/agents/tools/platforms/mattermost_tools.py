@@ -1,10 +1,7 @@
 """
 Mattermost Tools - Mattermost REST API를 활용한 채널 데이터 읽기 및 메시지 전송
 """
-import os
-from typing import Optional, List, Dict, Any
 import httpx
-from dotenv import load_dotenv
 from langchain_core.tools import tool
 import logging
 

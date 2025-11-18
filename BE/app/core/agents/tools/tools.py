@@ -24,7 +24,6 @@ from app.core.agents.tools.platforms.discord_tools import (
 # Slack 도구
 from app.core.agents.tools.platforms.slack_tools import (
     slack_post_message,
-    slack_list_channels,
     slack_get_channel_messages
 )
 
@@ -41,7 +40,6 @@ from app.core.agents.tools.platforms.jira_tools import (
 from app.core.agents.tools.platforms.mattermost_tools import (
     mattermost_read_channel,
     mattermost_send_message,
-    mattermost_list_channels
 )
 
 # GitHub 도구
@@ -75,9 +73,8 @@ ALL_TOOLS: List[BaseTool] = [
     discord_send_message,
     discord_get_messages,
     
-    # Slack 도구 (3개)
+    # Slack 도구 (2개)
     slack_post_message,
-    slack_list_channels,
     slack_get_channel_messages,
     
     # Jira 도구 (5개)
@@ -87,11 +84,10 @@ ALL_TOOLS: List[BaseTool] = [
     jira_update_issue,
     jira_add_comment,
     
-    # Mattermost 도구 (3개)
+    # Mattermost 도구 (2개)
     mattermost_read_channel,
     mattermost_send_message,
-    mattermost_list_channels,
-    
+
     # GitHub 도구 (3개)
     github_create_issue,
     github_list_issues,

@@ -1,170 +1,172 @@
+import asyncio
+from typing import List, Dict
 from typing import Optional
 
-from langgraph.prebuilt import create_react_agent
-from typing import List, Dict
-from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
-
+from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.prebuilt import create_react_agent
 from pydantic import BaseModel
 
-from app.core.agents.tools.count_five_tools import count_five
-from app.core.config import settings
-import asyncio
-from langgraph.checkpoint.memory import MemorySaver
-from app.models.tokens import TokenSource
-from app.core.agents.sync_agent import sync_notion_to_database
 from app.core.agents.rag_agent import rag_agent_tool
+from app.core.agents.sync_agent import sync_notion_to_database
+from app.core.agents.tools.count_five_tools import count_five
 from app.core.agents.tools.tools import ALL_TOOLS
+from app.core.config import settings
+from app.models.tokens import TokenSource
 
 
 class AgentConfig(BaseModel):
-    messages: List[BaseMessage]
-    thread_id: int
-    user_id: int
-    team_id: int
-    api_tokens: Dict[TokenSource, str]
+  messages: List[BaseMessage]
+  thread_id: int
+  user_id: int
+  team_id: int
+  api_tokens: Dict[TokenSource, str]
 
 
 class SuperVisor:
-    def __init__(self):
-        self.db = None
+  def __init__(self):
+    self.db = None
 
-        self.llm = ChatOpenAI(
-            model=settings.OPENAI_MODEL,
-            api_key=settings.OPENAI_API_KEY,
-            base_url=settings.OPENAI_API_BASE,
-            temperature=0,
-            streaming=True
-        )
+    self.llm = ChatOpenAI(
+        model=settings.OPENAI_MODEL,
+        api_key=settings.OPENAI_API_KEY,
+        base_url=settings.OPENAI_API_BASE,
+        temperature=0,
+        streaming=True
+    )
 
-        self.checkpointer = MemorySaver()
+    self.checkpointer = MemorySaver()
 
-        self.tools = [
-            count_five,
-            sync_notion_to_database,
-            rag_agent_tool,
-        ] + ALL_TOOLS
+    self.tools = [
+                   count_five,
+                   sync_notion_to_database,
+                   rag_agent_tool,
+                 ] + ALL_TOOLS
 
-        self.agent = create_react_agent(
-            model=self.llm,
-            tools=self.tools,
-            prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
-            checkpointer=self.checkpointer,
-        )
-        
-    async def astream(self, config: AgentConfig):
-        input_data = {
-            "messages": config.messages,
-        }
+    self.agent = create_react_agent(
+        model=self.llm,
+        tools=self.tools,
+        prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
+        checkpointer=self.checkpointer,
+    )
 
-        run_config = {
-            "configurable": {
-                "thread_id": config.thread_id, 
-                "user_id": config.user_id,
-                "team_id": config.team_id,
-                "api_tokens": config.api_tokens
-            }
-        }
+  async def astream(self, config: AgentConfig):
+    input_data = {
+      "messages": config.messages,
+    }
 
-        last_message_count: Optional[int] = None
+    run_config = {
+      "configurable": {
+        "thread_id": config.thread_id,
+        "user_id": config.user_id,
+        "team_id": config.team_id,
+        "api_tokens": config.api_tokens
+      }
+    }
 
-        async for chunk in self.agent.astream(
-            input_data,
-            run_config,
-            stream_mode="values" 
-        ):
-            current_messages: List[BaseMessage] = chunk.get('messages', [])
-            
-            if last_message_count is None:
-                last_message_count = len(current_messages)
-                continue
+    last_message_count: Optional[int] = None
 
-            if len(current_messages) > last_message_count:
-                num_new_messages = len(current_messages) - last_message_count
-                new_messages = current_messages[-num_new_messages:]
-                
-                for message in new_messages:
-                    yield message
-                
-                last_message_count = len(current_messages)
+    async for chunk in self.agent.astream(
+        input_data,
+        run_config,
+        stream_mode="values"
+    ):
+      current_messages: List[BaseMessage] = chunk.get('messages', [])
 
-    async def ainvoke(self, config: AgentConfig):
-        input_data = {
-            "messages": config.messages,
-        }
+      if last_message_count is None:
+        last_message_count = len(current_messages)
+        continue
 
-        run_config = {
-            "configurable": {
-                "thread_id": config.thread_id,
-                "user_id": config.user_id,
-                "team_id": config.team_id,
-                "api_tokens": config.api_tokens,
-            }
-        }
+      if len(current_messages) > last_message_count:
+        num_new_messages = len(current_messages) - last_message_count
+        new_messages = current_messages[-num_new_messages:]
 
-        return await self.agent.ainvoke(input_data, run_config)
+        for message in new_messages:
+          yield message
+
+        last_message_count = len(current_messages)
+
+  async def ainvoke(self, config: AgentConfig):
+    input_data = {
+      "messages": config.messages,
+    }
+
+    run_config = {
+      "configurable": {
+        "thread_id": config.thread_id,
+        "user_id": config.user_id,
+        "team_id": config.team_id,
+        "api_tokens": config.api_tokens,
+      }
+    }
+
+    return await self.agent.ainvoke(input_data, run_config)
+
 
 super_visor = SuperVisor()
 
+
 async def main():
-    print("=" * 60)
-    print("🤖 LangGraph Agent - 대화형 모드")
-    print("=" * 60)
-    print("종료하려면 'quit', 'exit', 또는 'q'를 입력하세요.\n")
-    
-    current_chatroom_id = 111
-    current_user_id = 123
-    current_team_id = 1  # ✅ 실제 데이터가 있는 팀 ID
-    current_api_tokens = {
-        TokenSource.NOTION: "DUMMY_NOTION_TOKEN",
-        TokenSource.MATTERMOST: "DUMMY_MATTERMOST_TOKEN"
-    }
+  print("=" * 60)
+  print("🤖 LangGraph Agent - 대화형 모드")
+  print("=" * 60)
+  print("종료하려면 'quit', 'exit', 또는 'q'를 입력하세요.\n")
 
-    while True:
-        try:
-            # 사용자 입력 받기
-            user_input = input("💬 질문을 입력하세요: ").strip()
-            
-            # 종료 조건
-            if user_input.lower() in ['quit', 'exit', 'q', '종료']:
-                print("\n👋 프로그램을 종료합니다.")
-                break
-            
-            # 빈 입력 처리
-            if not user_input:
-                print("⚠️  질문을 입력해주세요.\n")
-                continue
-        
-            print("\n" + "-" * 60)
-            print("🔄 에이전트 실행 중...\n")
+  current_chatroom_id = 111
+  current_user_id = 123
+  current_team_id = 1  # ✅ 실제 데이터가 있는 팀 ID
+  current_api_tokens = {
+    TokenSource.NOTION: "DUMMY_NOTION_TOKEN",
+    TokenSource.MATTERMOST: "DUMMY_MATTERMOST_TOKEN"
+  }
 
-            config = AgentConfig(
-                    messages=[HumanMessage(content=user_input)],
-                    thread_id=current_chatroom_id,
-                    user_id=current_user_id,
-                    team_id=current_team_id,
-                    api_tokens=current_api_tokens
-                )
-            
-            # 스트리밍 방식으로 응답 출력
-            print("🤖 답변:\n")
-            async for message in super_visor.astream(config):
-                # AIMessage의 content를 출력
-                if hasattr(message, 'content'):
-                    print(message.content)
-                else:
-                    print(message)
-
-            print("\n" + "-" * 60 + "\n")
-            
-        except KeyboardInterrupt:
-            print("\n\n👋 프로그램을 종료합니다.")
-        except Exception as e:
-            print(f"\n❌ 오류 발생: {e}\n")
-            continue
-        
-if __name__ == "__main__":
+  while True:
     try:
-        asyncio.run(main())
+      # 사용자 입력 받기
+      user_input = input("💬 질문을 입력하세요: ").strip()
+
+      # 종료 조건
+      if user_input.lower() in ['quit', 'exit', 'q', '종료']:
+        print("\n👋 프로그램을 종료합니다.")
+        break
+
+      # 빈 입력 처리
+      if not user_input:
+        print("⚠️  질문을 입력해주세요.\n")
+        continue
+
+      print("\n" + "-" * 60)
+      print("🔄 에이전트 실행 중...\n")
+
+      config = AgentConfig(
+          messages=[HumanMessage(content=user_input)],
+          thread_id=current_chatroom_id,
+          user_id=current_user_id,
+          team_id=current_team_id,
+          api_tokens=current_api_tokens
+      )
+
+      # 스트리밍 방식으로 응답 출력
+      print("🤖 답변:\n")
+      async for message in super_visor.astream(config):
+        # AIMessage의 content를 출력
+        if hasattr(message, 'content'):
+          print(message.content)
+        else:
+          print(message)
+
+      print("\n" + "-" * 60 + "\n")
+
     except KeyboardInterrupt:
-        print("\n👋 프로그램이 강제 종료되었습니다.")
+      print("\n\n👋 프로그램을 종료합니다.")
+    except Exception as e:
+      print(f"\n❌ 오류 발생: {e}\n")
+      continue
+
+
+if __name__ == "__main__":
+  try:
+    asyncio.run(main())
+  except KeyboardInterrupt:
+    print("\n👋 프로그램이 강제 종료되었습니다.")

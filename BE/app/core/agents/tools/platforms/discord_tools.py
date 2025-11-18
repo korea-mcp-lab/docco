@@ -1,8 +1,6 @@
 """
 Discord Tools - Discord Webhook 및 Bot API를 활용한 메시지 전송 및 조회
 """
-import os
-from typing import Optional
 from langchain_core.tools import tool
 import requests
 

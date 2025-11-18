@@ -10,7 +10,6 @@ from app.crud import crud_chat
 from app.schemas.chatrooms import (
     ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
 )
-from app.core.sse_manager import sse_manager
 from app.schemas.response import SuccessResponse
 from app.core.graph import super_visor, AgentConfig 
 from langchain_core.messages import HumanMessage

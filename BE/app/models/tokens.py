@@ -9,6 +9,7 @@ class TokenSource(enum.Enum):
     MATTERMOST = "mattermost"
     GITHUB = "github"
     JIRA = "jira"  # JIRA 추가
+    SLACK = "slack"
 
 class Token(Base):
     __tablename__ = "token"
