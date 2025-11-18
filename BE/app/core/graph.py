@@ -10,8 +10,8 @@ from pydantic import BaseModel
 
 from app.core.agents.rag_agent import rag_agent_tool
 from app.core.agents.sync_agent import sync_notion_to_database
-from app.core.agents.tools.count_five_tools import count_five
-from app.core.agents.tools.tools import ALL_TOOLS
+from app.core.agents.tools.tools import SUPERVISOR_TOOLS
+from app.core.prompts.react_agent_prompt import REACT_AGENT_SYSTEM_PROMPT
 from app.core.config import settings
 from app.models.tokens import TokenSource
 
@@ -38,16 +38,12 @@ class SuperVisor:
 
     self.checkpointer = MemorySaver()
 
-    self.tools = [
-                   count_five,
-                   sync_notion_to_database,
-                   rag_agent_tool,
-                 ] + ALL_TOOLS
+    self.tools = [sync_notion_to_database, rag_agent_tool] + SUPERVISOR_TOOLS
 
     self.agent = create_react_agent(
         model=self.llm,
         tools=self.tools,
-        prompt="Use the tools provided to you to answer the user's question. Answer in Korean.",
+        prompt=REACT_AGENT_SYSTEM_PROMPT,
         checkpointer=self.checkpointer,
     )
 
