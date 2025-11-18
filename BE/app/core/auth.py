@@ -58,7 +58,8 @@ async def get_current_user(
     redis_client = await get_redis_client()
     redis_key = user_id
     stored_token = await redis_client.get(redis_key)
-    
+    print(stored_token)
+    print(token)
     if stored_token != token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

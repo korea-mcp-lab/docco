@@ -14,6 +14,11 @@ import secrets
 import string
 
 
+async def get_team_by_project_name(db, team_code: str):
+    stmt = select(Team).where(Team.teamCode == team_code)
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
 async def get_team_by_team_code(
     db: AsyncSession,
     team_code: str
