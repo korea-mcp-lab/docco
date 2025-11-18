@@ -32,7 +32,6 @@ from app.core.agents.tools.platforms.jira_tools import (
     jira_list_projects,
     jira_create_issue,
     jira_search_issues,
-    jira_update_issue,
     jira_add_comment
 )
 
@@ -81,7 +80,6 @@ ALL_TOOLS: List[BaseTool] = [
     jira_list_projects,
     jira_create_issue,
     jira_search_issues,
-    jira_update_issue,
     jira_add_comment,
     
     # Mattermost 도구 (2개)
@@ -89,6 +87,38 @@ ALL_TOOLS: List[BaseTool] = [
     mattermost_send_message,
 
     # GitHub 도구 (3개)
+    github_create_issue,
+    github_list_issues,
+    github_get_repo_info
+]
+
+SUPERVISOR_TOOLS: List[BaseTool] = [
+
+    # Discord 도구 (2개)
+    # discord_send_message: 디스코드 채널에 메시지 전송 
+    # discord_get_messages: 디스코드 채널에서 최근 메시지 가져오기
+    discord_send_message,
+    discord_get_messages,
+    
+    # Jira 도구 (5개)
+    # jira_list_projects: Jira 프로젝트 목록 가져오기
+    # jira_create_issue: Jira 이슈 생성
+    # jira_add_comment: Jira 이슈에 댓글 추가
+    jira_list_projects,
+    jira_create_issue,
+    jira_search_issues,
+    jira_add_comment,
+    
+    # Mattermost 도구 (2개)
+    # mattermost_read_channel: Mattermost 채널에서 최근 메시지 가져오기
+    # mattermost_send_message: Mattermost 채널에 메시지 전송
+    mattermost_read_channel,
+    mattermost_send_message,
+
+    # GitHub 도구 (3개)
+    # github_create_issue: GitHub 이슈 생성
+    # github_list_issues: GitHub 리포지토리의 이슈 목록 가져오기
+    # github_get_repo_info: GitHub 리포지토리 정보 가져오기
     github_create_issue,
     github_list_issues,
     github_get_repo_info
