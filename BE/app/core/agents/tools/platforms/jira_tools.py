@@ -1,6 +1,8 @@
 """
 Jira Tools - Jira API를 활용한 이슈 관리
 """
+from typing import Optional
+
 from fastapi import HTTPException
 from langchain_core.tools import tool
 from jira import JIRA
@@ -192,39 +194,91 @@ async def jira_create_issue(
     team_id: int,
     user_id: str,
     summary: str,
-    project_key: str,
+    project_key: Optional[str] = None,
     description: str = None,
     issue_type: str = "Task",
     assignee: str = None
 ) -> str:
     """
     Creates a new Jira issue.
+    Validates the project key against the actual Jira project list before creation.
 
     Args:
         team_id (int): Team ID.
         user_id (str): The ID of the user creating the issue.
         summary (str): The title of the issue.
-        project_key (str): The project key (e.g., "DEV", "OPS").
+        project_key (str, optional): The project key or name (e.g., "DEV", "Backend").
+                                     If not provided, tries to use the team's default project from DB.
         description (str, optional): Detailed description.
         issue_type (str, optional): "Task", "Bug", "Story", "Epic" (Default: "Task").
         assignee (str, optional): Jira username or account ID to assign.
 
     Returns:
-        str: Result message with the new issue Key and Link.
+        str: Result message or a list of available projects for clarification.
     """
     async with get_db_session() as db:
         try:
-            # user_id 전달
             jira = await get_jira_client(team_id, user_id, db)
 
+            # 1. Jira에서 실제 접근 가능한 프로젝트 목록을 먼저 가져옵니다.
+            all_projects = jira.projects()
+            if not all_projects:
+                return "❌ Jira에서 조회 가능한 프로젝트가 하나도 없습니다. 권한을 확인하세요."
+
+            # 2. 타겟 프로젝트 후보군 선정
+            candidates = []
+
+            # 2-1. 사용자 입력값 (1순위)
+            if project_key:
+                candidates.append(project_key)
+
+            # 2-2. DB 기본값 (2순위)
+            token = await crud_token.get_token_by_team_and_source(db, team_id,
+                                                                  TokenSource.JIRA)
+            if token and token.project_name:
+                db_default_project = decrypt_value(token.project_name)
+                if db_default_project:
+                    candidates.append(db_default_project)
+
+            # 3. 매칭 로직 (Validation & Mapping)
+            # 후보군(입력값 or DB값)이 실제 프로젝트 목록에 존재하는지 확인
+            final_project_key = None
+
+            for candidate in candidates:
+                candidate_upper = candidate.upper().strip()  # 대소문자 무시 비교용
+
+                for p in all_projects:
+                    # 키(Key)가 일치하거나, 이름(Name)이 일치하는 경우를 찾음
+                    # 예: 입력이 "dev"여도 "DEV" 키를 찾음 / 입력이 "백엔드"여도 이름이 "백엔드"면 "BE" 키를 찾음
+                    if p.key.upper() == candidate_upper or p.name.upper() == candidate_upper:
+                        final_project_key = p.key
+                        break
+
+                if final_project_key:
+                    break
+
+            # 4. 매칭 실패 또는 후보가 아예 없었던 경우 -> 목록 보여주며 되묻기
+            if not final_project_key:
+                # 목록 예쁘게 포맷팅
+                project_list_str = "\n".join(
+                    [f"- **{p.key}**: {p.name}" for p in all_projects])
+
+                msg_prefix = "❓ **프로젝트를 찾을 수 없습니다.**" if candidates else "❓ **프로젝트가 지정되지 않았습니다.**"
+
+                return (
+                    f"{msg_prefix}\n\n"
+                    f"입력하신 값이나 DB 설정값이 유효하지 않습니다. 사용자에게 아래 목록을 보여주고 선택하게 해주세요:\n"
+                    f"{project_list_str}"
+                )
+
+            # 5. 검증된 키(final_project_key)로 이슈 생성
             issue_dict = {
-                'project': {'key': project_key},
+                'project': {'key': final_project_key},
                 'summary': summary,
                 'description': description or '',
                 'issuetype': {'name': issue_type},
             }
 
-            # 담당자 지정 (선택사항)
             if assignee:
                 issue_dict['assignee'] = {'name': assignee}
 
@@ -232,13 +286,14 @@ async def jira_create_issue(
 
             return (
                 f"✅ **Issue Created Successfully!**\n"
+                f"• Project: {final_project_key}\n"
                 f"• Key: {new_issue.key}\n"
                 f"• Link: {new_issue.permalink()}\n"
                 f"• Type: {issue_type}"
             )
+
         except Exception as e:
             return f"❌ 이슈 생성 실패: {str(e)}"
-
 
 @tool(parse_docstring=True)
 async def jira_transition_issue(
