@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import re
 from textwrap import dedent
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Optional, Union
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
@@ -24,6 +24,71 @@ from server.tools import build_workspace_tools
 from server.tools.filesystem import get_file_changes, clear_file_changes, generate_diff
 
 logger = logging.getLogger(__name__)
+
+
+class ProgressList:
+    """progress.append() 호출 시 콜백을 실행하는 커스텀 리스트."""
+
+    def __init__(
+        self, 
+        callback: Optional[Union[Callable[[str], None], Callable[[str], Awaitable[None]]]] = None
+    ) -> None:
+        self._items: List[str] = []
+        self._callback = callback
+        self._is_async = False
+        if callback:
+            import inspect
+            self._is_async = inspect.iscoroutinefunction(callback)
+
+    def append(self, item: str) -> None:
+        """항목을 추가하고 콜백을 실행합니다."""
+        self._items.append(item)
+        if self._callback:
+            if self._is_async:
+                # async 콜백은 별도 태스크로 실행 (await하지 않음)
+                import asyncio
+                try:
+                    loop = asyncio.get_event_loop()
+                    if loop.is_running():
+                        asyncio.create_task(self._callback(item))
+                    else:
+                        loop.run_until_complete(self._callback(item))
+                except RuntimeError:
+                    # 이벤트 루프가 없거나 실행 중이 아닌 경우
+                    # 동기적으로 처리할 수 없으므로 무시
+                    pass
+            else:
+                # 동기 콜백
+                self._callback(item)
+
+    def extend(self, items: Iterable[str]) -> None:
+        """여러 항목을 추가하고 각각에 대해 콜백을 실행합니다."""
+        for item in items:
+            self.append(item)
+
+    def __getitem__(self, index: int) -> str:
+        """리스트처럼 인덱싱을 지원합니다."""
+        return self._items[index]
+
+    def __setitem__(self, index: int, value: str) -> None:
+        """리스트처럼 항목을 설정합니다."""
+        self._items[index] = value
+
+    def __len__(self) -> int:
+        """리스트의 길이를 반환합니다."""
+        return len(self._items)
+
+    def __iter__(self):
+        """리스트를 반복할 수 있도록 합니다."""
+        return iter(self._items)
+
+    def __repr__(self) -> str:
+        """리스트 표현을 반환합니다."""
+        return repr(self._items)
+
+    def to_list(self) -> List[str]:
+        """일반 리스트로 변환합니다."""
+        return self._items.copy()
 
 
 @dataclass
@@ -188,6 +253,147 @@ class GraphRunner:
             task_results=result_state.get("task_results"),
             progress_log=result_state.get("progress_log"),
         )
+
+    async def astream(
+        self, 
+        payload: Dict[str, Any], 
+        progress_callback: Union[Callable[[str], None], Callable[[str], Awaitable[None]]]
+    ) -> AsyncIterator[GraphResult]:
+        """스트리밍 모드로 LangGraph를 실행합니다. 각 progress 업데이트마다 콜백을 호출하고 최종 결과를 yield합니다."""
+        if self._settings is None:
+            raise NotImplementedError("GraphRunner가 아직 초기화되지 않았습니다.")
+
+        # progress_callback이 async인지 확인
+        import inspect
+        is_async_callback = inspect.iscoroutinefunction(progress_callback)
+
+        async def call_progress_callback(message: str) -> None:
+            """progress_callback을 호출하는 헬퍼 함수."""
+            if is_async_callback:
+                await progress_callback(message)
+            else:
+                progress_callback(message)
+
+        user_input: str = (payload.get("input") or "").strip()
+        if not user_input:
+            yield GraphResult(output="⚠️ 빈 요청은 처리할 수 없습니다.")
+            return
+
+        workspace = payload.get("workspace")
+        conversation_id = payload.get("conversation_id") or uuid.uuid4().hex
+
+        requested_root = Path(workspace).resolve() if workspace else self._settings.resolved_workspace
+        if self._workspace_root is None or self._workspace_root != requested_root:
+            self.configure(self._settings, requested_root)
+
+        if user_input == "/plan":
+            session = PlanSession(workspace=requested_root)
+            self._plan_sessions[conversation_id] = session
+            result = GraphResult(
+                output="Plan 모드를 시작합니다. 이루고 싶은 목표를 자연어로 설명해주세요.",
+                conversation_id=conversation_id,
+                progress_log=[
+                    "🧭 Plan 모드를 시작합니다.",
+                    "✍️ 목표를 입력해주세요.",
+                ],
+            )
+            for msg in result.progress_log or []:
+                await call_progress_callback(msg)
+            yield result
+            return
+
+        session = self._plan_sessions.get(conversation_id)
+        if session:
+            if user_input.startswith("/plan-run"):
+                result = await self._handle_plan_run(conversation_id, session, user_input, call_progress_callback)
+                yield result
+                return
+            if session.stage == "awaiting_goal":
+                result = await self._handle_plan_goal(conversation_id, session, user_input, call_progress_callback)
+                yield result
+                return
+            if session.stage == "awaiting_revision":
+                lowered = user_input.lower()
+                cancel_keywords = ["중지", "그만", "필요없", "괜찮", "완료", "고마워"]
+                revise_keywords = ["수정", "변경", "update", "고쳐", "고치"]
+                solve_keywords = ["네", "해결", "yes", "해결해", "해결해볼까요"]
+                
+                if any(keyword in lowered for keyword in cancel_keywords):
+                    session.stage = "completed"
+                    session.updated_at = datetime.utcnow()
+                    self._plan_sessions[conversation_id] = session
+                    result = GraphResult(
+                        output="실패한 Task를 유지한 채 Plan 흐름을 종료합니다. 필요하면 `/plan` 명령으로 새 Plan을 시작할 수 있습니다.",
+                        conversation_id=conversation_id,
+                        progress_log=["🛑 Plan 재작성 없이 종료했습니다."],
+                    )
+                    await call_progress_callback("🛑 Plan 재작성 없이 종료했습니다.")
+                    yield result
+                    return
+                if any(keyword in lowered for keyword in solve_keywords):
+                    original_goal = session.goal or ""
+                    error_context = "이전 Plan 실행 중 발생한 오류를 해결하기 위해 Plan을 재구성합니다. 추상적인 Task를 제거하고 구체적이고 실행 가능한 Task만 포함합니다."
+                    new_goal = f"{original_goal}\n\n[오류 해결]\n{error_context}"
+                    result = await self._handle_plan_goal(conversation_id, session, new_goal, call_progress_callback)
+                    yield result
+                    return
+                if any(keyword in lowered for keyword in revise_keywords):
+                    result = await self._handle_plan_revision(conversation_id, session, user_input, call_progress_callback)
+                    yield result
+                    return
+                if user_input.startswith("/"):
+                    pass
+                else:
+                    result = GraphResult(
+                        output="Plan을 다시 정리하려면 'Plan 수정: ...' 형태로 지침을 알려주시거나 `/plan` 명령을 사용하세요.",
+                        conversation_id=conversation_id,
+                        progress_log=["ℹ️ Plan 수정 안내만 제공합니다."],
+                    )
+                    await call_progress_callback("ℹ️ Plan 수정 안내만 제공합니다.")
+                    yield result
+                    return
+
+        if user_input.startswith("/plan-run"):
+            result = GraphResult(
+                output="Plan을 먼저 생성한 뒤 실행할 수 있습니다. `/plan` 명령으로 새 Plan을 만들어주세요.",
+                conversation_id=conversation_id,
+                progress_log=["⚠️ Plan 세션을 찾지 못했습니다."],
+            )
+            await call_progress_callback("⚠️ Plan 세션을 찾지 못했습니다.")
+            yield result
+            return
+
+        # progress_log를 ProgressList로 교체
+        progress_list = ProgressList(progress_callback)
+        initial_state: DoccoState = {
+            "user_request": user_input,
+            "workspace": str(requested_root),
+            "progress_log": progress_list,  # ProgressList 사용
+            "task_results": [],
+            "metadata": {"conversation_id": conversation_id},
+        }
+
+        # LangGraph의 astream을 사용하여 각 노드 실행 후 state 업데이트를 받음
+        async for state_update in self._router_graph.astream(initial_state):
+            # 각 state 업데이트에서 progress_log 변경사항 확인
+            # (ProgressList가 자동으로 콜백을 호출하므로 여기서는 추가 작업 불필요)
+            pass
+
+        # 최종 state를 가져오기 위해 마지막 업데이트 사용
+        # astream의 마지막 값을 얻기 위해 별도로 ainvoke 호출
+        final_state: DoccoState = await self._router_graph.ainvoke(initial_state)
+        
+        # progress_log를 일반 리스트로 변환
+        final_progress_log = progress_list.to_list() if isinstance(progress_list, ProgressList) else final_state.get("progress_log")
+
+        result = GraphResult(
+            output=final_state.get("metadata", {}).get("response_text", ""),
+            conversation_id=conversation_id,
+            trace_id=final_state.get("metadata", {}).get("trace_id"),
+            task_results=final_state.get("task_results"),
+            progress_log=final_progress_log,
+        )
+        yield result
 
     # ------------------------------------------------------------------
     # 그래프 구성
@@ -757,24 +963,34 @@ class GraphRunner:
             return ""
         return str(text).strip()
 
-    def _handle_plan_goal(
-        self, conversation_id: str, session: PlanSession, goal_text: str
+    async def _handle_plan_goal(
+        self, conversation_id: str, session: PlanSession, goal_text: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
     ) -> GraphResult:
         goal = goal_text.strip()
         if not goal:
-            return GraphResult(
+            result = GraphResult(
                 output="목표가 비어 있습니다. 어떤 작업을 수행할지 자세히 설명해주세요.",
                 conversation_id=conversation_id,
                 progress_log=["⚠️ 목표 내용을 입력해주세요."],
             )
+            if progress_callback:
+                await progress_callback("⚠️ 목표 내용을 입력해주세요.")
+            return result
 
-        progress: List[str] = ["🧭 Plan 목표를 접수했습니다."]
+        progress: List[str] = []
+        
+        async def add_progress(msg: str) -> None:
+            progress.append(msg)
+            if progress_callback:
+                await progress_callback(msg)
+        
+        await add_progress("🧭 Plan 목표를 접수했습니다.")
         try:
-            plan_markdown, plan_structure, generation_progress, complexity = self._create_plan_documents(goal)
+            plan_markdown, plan_structure, generation_progress, complexity = await self._create_plan_documents(goal, progress_callback)
             progress.extend(generation_progress)
         except Exception as exc:  # pylint: disable=broad-except
             self._plan_sessions.pop(conversation_id, None)
-            progress.append(f"❌ Plan 생성 중 오류: {exc}")
+            await add_progress(f"❌ Plan 생성 중 오류: {exc}")
             return GraphResult(
                 output="Plan 생성 중 오류가 발생했습니다. `/plan` 명령으로 다시 시도해주세요.",
                 conversation_id=conversation_id,
@@ -805,7 +1021,7 @@ class GraphRunner:
                 "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
             }
 
-            progress.append("⚠️ 복잡한 작업이므로 Plan을 확인해주세요.")
+            await add_progress("⚠️ 복잡한 작업이므로 Plan을 확인해주세요.")
             
             return GraphResult(
                 output=(
@@ -840,7 +1056,7 @@ class GraphRunner:
             "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
         }
 
-        progress.append("✅ Plan 미리보기가 준비되었습니다.")
+        await add_progress("✅ Plan 미리보기가 준비되었습니다.")
 
         return GraphResult(
             output="Plan.md를 생성했습니다. 내용을 확인한 뒤 실행 버튼을 눌러주세요.",
@@ -849,24 +1065,34 @@ class GraphRunner:
             plan_preview=plan_preview,
         )
 
-    def _handle_plan_revision(
-        self, conversation_id: str, session: PlanSession, revision_text: str
+    async def _handle_plan_revision(
+        self, conversation_id: str, session: PlanSession, revision_text: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
     ) -> GraphResult:
         revision = revision_text.strip()
         if not revision:
-            return GraphResult(
+            result = GraphResult(
                 output="Plan을 어떻게 수정할지 자연어로 알려주세요.",
                 conversation_id=conversation_id,
                 progress_log=["⚠️ Plan 수정 지침을 입력해주세요."],
             )
+            if progress_callback:
+                await progress_callback("⚠️ Plan 수정 지침을 입력해주세요.")
+            return result
 
-        progress: List[str] = ["🛠️ Plan 수정 요청을 접수했습니다."]
+        progress: List[str] = []
+        
+        async def add_progress(msg: str) -> None:
+            progress.append(msg)
+            if progress_callback:
+                await progress_callback(msg)
+        
+        await add_progress("🛠️ Plan 수정 요청을 접수했습니다.")
         combined_goal = f"{(session.goal or '').strip()}\n\n[Plan 수정 지침]\n{revision}".strip()
         try:
-            plan_markdown, plan_structure, generation_progress, complexity = self._create_plan_documents(combined_goal)
+            plan_markdown, plan_structure, generation_progress, complexity = await self._create_plan_documents(combined_goal, progress_callback)
             progress.extend(generation_progress)
         except Exception as exc:  # pylint: disable=broad-except
-            progress.append(f"❌ Plan 수정 중 오류: {exc}")
+            await add_progress(f"❌ Plan 수정 중 오류: {exc}")
             return GraphResult(
                 output="Plan 수정 중 오류가 발생했습니다. 다른 지침으로 다시 시도해주세요.",
                 conversation_id=conversation_id,
@@ -895,7 +1121,7 @@ class GraphRunner:
             "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
         }
 
-        progress.append("✅ 수정된 Plan 미리보기를 준비했습니다.")
+        await add_progress("✅ 수정된 Plan 미리보기를 준비했습니다.")
 
         return GraphResult(
             output="Plan.md를 수정했습니다. 내용을 확인한 뒤 실행 버튼을 눌러주세요.",
@@ -904,17 +1130,20 @@ class GraphRunner:
             plan_preview=plan_preview,
         )
 
-    def _handle_plan_run(
-        self, conversation_id: str, session: PlanSession, user_input: str
+    async def _handle_plan_run(
+        self, conversation_id: str, session: PlanSession, user_input: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
     ) -> GraphResult:
         parts = user_input.split(maxsplit=1)
         token = parts[1].strip() if len(parts) > 1 else ""
         if not token or not session.plan_token or token != session.plan_token:
-            return GraphResult(
+            result = GraphResult(
                 output="Plan 실행 토큰이 일치하지 않습니다. Plan 내용을 다시 확인해주세요.",
                 conversation_id=conversation_id,
                 progress_log=["⚠️ 잘못된 Plan 실행 요청입니다."],
             )
+            if progress_callback:
+                await progress_callback("⚠️ 잘못된 Plan 실행 요청입니다.")
+            return result
 
         plan_path = (self._workspace_root or Path.cwd()) / "docs" / "Plan.md"
         plan_markdown = ""
@@ -924,19 +1153,25 @@ class GraphRunner:
             plan_markdown = session.plan_markdown
 
         if not plan_markdown.strip():
-            return GraphResult(
+            result = GraphResult(
                 output="Plan.md가 비어 있어 실행할 수 없습니다. Plan을 먼저 작성하거나 다시 생성해주세요.",
                 conversation_id=conversation_id,
                 progress_log=["⚠️ 실행 가능한 Plan 내용을 찾지 못했습니다."],
             )
+            if progress_callback:
+                await progress_callback("⚠️ 실행 가능한 Plan 내용을 찾지 못했습니다.")
+            return result
 
         plan_structure = self._parse_plan_structure(plan_markdown)
         if not plan_structure:
-            return GraphResult(
+            result = GraphResult(
                 output="Plan.md에서 실행할 Phase를 찾지 못했습니다. Plan 구성을 확인해주세요.",
                 conversation_id=conversation_id,
                 progress_log=["⚠️ Phase 정의가 없어 실행을 중단합니다."],
             )
+            if progress_callback:
+                await progress_callback("⚠️ Phase 정의가 없어 실행을 중단합니다.")
+            return result
 
         session.plan_markdown = plan_markdown
         session.plan_structure = plan_structure
@@ -945,7 +1180,7 @@ class GraphRunner:
         self._plan_sessions[conversation_id] = session
 
         try:
-            return self._run_plan_execution(conversation_id, session, plan_structure)
+            return await self._run_plan_execution(conversation_id, session, plan_structure, progress_callback)
         except Exception as exc:  # pylint: disable=broad-except
             return GraphResult(
                 output="Plan 실행 중 예기치 않은 오류가 발생했습니다. 오류 로그를 확인해주세요.",
@@ -956,19 +1191,30 @@ class GraphRunner:
                 ],
             )
 
-    def _create_plan_documents(
-        self, goal: str
+    async def _create_plan_documents(
+        self, goal: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
     ) -> tuple[str, Dict[str, List[str]], List[str], str]:
         if not self._model:
             raise RuntimeError("Planner 모델이 초기화되지 않았습니다.")
 
         progress: List[str] = []
+        
+        async def add_progress(msg: str) -> None:
+            progress.append(msg)
+            if progress_callback:
+                await progress_callback(msg)
+        
+        await add_progress("📋 Plan 목표를 접수했습니다.")
+        
+        await add_progress("⏳ 워크스페이스 개요를 수집합니다...")
         overview = self._call_tool("scan_workspace_overview", max_depth=3, max_entries=160)
         if overview.strip():
-            progress.append("📂 워크스페이스 개요를 수집했습니다.")
+            await add_progress("📂 워크스페이스 개요를 수집했습니다.")
+        
+        await add_progress("⏳ 기술 스택 단서를 파악합니다...")
         stack = self._call_tool("detect_workspace_stack")
         if stack.strip():
-            progress.append("🧰 기술 스택 단서를 파악했습니다.")
+            await add_progress("🧰 기술 스택 단서를 파악했습니다.")
 
         spec_prompt = dedent(
             f"""
@@ -988,6 +1234,7 @@ class GraphRunner:
             """
         ).strip()
 
+        await add_progress("⏳ Spec 초안을 작성합니다...")
         spec_response = self._model.invoke(
             [
                 SystemMessage(content="당신은 DocCo 프로젝트의 사양 문서를 작성하는 어시스턴트입니다."),
@@ -995,28 +1242,28 @@ class GraphRunner:
             ]
         )
         spec_content = self._ensure_text(spec_response)
-        progress.append("📝 Spec 초안을 작성했습니다.")
+        await add_progress("📝 Spec 초안을 작성했습니다.")
 
         # 복잡도 평가
-        complexity, complexity_progress = self._assess_plan_complexity(goal, spec_content, overview)
+        complexity, complexity_progress = await self._assess_plan_complexity(goal, spec_content, overview, progress_callback)
         progress.extend(complexity_progress)
 
         # 복잡도에 따른 Plan 구조 결정
         if complexity == "simple":
+            phase_range = "1개"
+            task_range = "1개"
+            phase_instruction = "Phase는 1개로 최소화합니다."
+            task_instruction = "Phase는 정확히 1개의 Task만 포함합니다. 모든 작업을 하나의 포괄적인 Task로 통합합니다. 단위 테스트 작성은 제외합니다. 전체 Plan의 총 Task 수는 반드시 1개입니다."
+        elif complexity == "medium":
+            phase_range = "1~2개"
+            task_range = "각 1개"
+            phase_instruction = "Phase는 1~2개로 최소화합니다."
+            task_instruction = "각 Phase는 정확히 1개의 Task만 포함합니다. 가능한 한 많은 관련 작업을 하나의 Task로 통합합니다. 단위 테스트 작성은 제외합니다. 전체 Plan의 총 Task 수는 최대 2개입니다."
+        else:  # complex
             phase_range = "1~2개"
             task_range = "각 1~2개"
             phase_instruction = "Phase는 1~2개로 최소화합니다."
-            task_instruction = "각 Phase는 1~2개의 Task로 최소화합니다. 단위 테스트 작성은 제외합니다."
-        elif complexity == "medium":
-            phase_range = "2~3개"
-            task_range = "각 2~3개"
-            phase_instruction = "Phase는 2~3개로 구성합니다."
-            task_instruction = "각 Phase는 2~3개의 Task로 구성합니다. 단위 테스트 작성은 제외합니다."
-        else:  # complex
-            phase_range = "3~5개"
-            task_range = "각 3~5개"
-            phase_instruction = "Phase는 3~5개로 구성합니다. 복잡한 작업이므로 단계별로 신중하게 진행합니다."
-            task_instruction = "각 Phase는 3~5개의 Task로 구성합니다. 단위 테스트 작성은 제외합니다."
+            task_instruction = "각 Phase는 최대 2개의 Task로 구성합니다. 작은 작업들을 여러 Task로 나누지 말고 하나의 Task로 통합합니다. 단위 테스트 작성은 제외합니다. 전체 Plan의 총 Task 수는 최대 3개입니다."
 
         safe_spec = spec_content.replace("{", "{{").replace("}", "}}")
         plan_prompt = dedent(
@@ -1029,30 +1276,50 @@ class GraphRunner:
             복잡도: {complexity}
             - {phase_instruction}
             - {task_instruction}
+            - **⚠️ 중요: 전체 Plan의 총 Task 수는 반드시 3개를 초과하지 않아야 합니다.**
+            - 복잡도별 Task 수 제한:
+              * simple: 전체 Task 수 1개
+              * medium: 전체 Task 수 최대 2개
+              * complex: 전체 Task 수 최대 3개
+            - Task 수 제한을 초과하면 Plan이 거부됩니다. 반드시 제한 내에서 작성하세요.
             - 실제로 확인한 작업만 포함하고, 불확실한 Task는 "확인 필요"로 표시합니다.
             - Markdown으로 작성하며 `## Phase n` 형식을 사용하세요.
-            - Task는 워크스페이스에 존재하는 파일/폴더 또는 Spec에 명시된 새 리소스만 다룹니다.
+            - Task는 사용자가 명시한 파일만 다룹니다. 사용자가 명시하지 않은 다른 파일을 확인하거나 수정하는 Task는 포함하지 마세요.
             - 새 파일이나 디렉터리 생성이 필요한 경우, Spec에서 확인된 경우에만 Task로 포함하고 생성 위치를 명확히 기재합니다.
-            - 단위 테스트 작성, 복잡한 테스트 케이스는 기본적으로 제외합니다.
-            - 코드 리팩토링이나 변경은 직관적으로 수행하며, 복잡한 경우 사용자에게 확인을 요청합니다.
             
-            **중요: 추상적 Task 제거 규칙**
-            - Task는 구체적이고 실행 가능해야 합니다. 추상적이거나 모호한 Task는 포함하지 마세요.
-            - 다음 같은 추상적 Task는 포함하지 마세요:
-              * "전략을 수립합니다", "전략을 설계합니다", "전략을 계획합니다"
-              * "점검합니다", "검토합니다", "확인합니다" (단, 특정 파일/기능에 대한 구체적 확인은 가능)
-              * "영향을 분석합니다", "영향을 평가합니다" (너무 많은 파일을 읽어야 함)
-              * "최종 검토를 수행합니다", "종합적으로 확인합니다", "전체적으로 점검합니다"
-              * "검증합니다", "테스트합니다" (단위 테스트 제외 규칙과 중복)
-            - 대신 구체적인 작업으로 작성하세요:
-              * "src/api/login/loginApi.ts 파일에서 중복된 함수를 제거합니다"
-              * "공통 로직을 extractCommonLogic() 함수로 추출합니다"
+            **중요: 코드 변경 작업만 포함**
+            - Task는 반드시 코드 파일을 실제로 수정하는 작업이어야 합니다.
+            - 다음 작업은 포함하지 마세요:
+              * 테스트 작성, 테스트 수행, 테스트 케이스 작성
+              * 코드 검토, 코드 점검, 코드 확인 (단, 수정 전 파일 읽기는 가능)
+              * 타 파일 확인, 관련 파일 검토, 영향도 분석
+              * 문서화 작업 (단, 코드 주석 추가는 가능)
+              * 토의, 논의, 전략 수립
+              * "변환 전략을 수립합니다", "변환 방법을 조사합니다" 같은 추상적 작업
+            - Task는 구체적인 파일 수정 작업으로만 작성하세요:
+              * "nana.js 파일의 jQuery 코드를 Vanilla JavaScript로 변환합니다"
+              * "src/api/login.ts 파일에서 중복된 함수를 제거합니다"
               * "변경된 파일의 import 문을 업데이트합니다"
-            - 각 Task는 하나의 구체적인 파일 수정이나 작업에 집중하세요.
-            - 여러 파일을 읽어야 하는 추상적 작업은 Task로 포함하지 마세요.
+            - **Task 통합 및 효율성**:
+              * 각 Task는 가능한 한 많은 관련 작업을 포함하여 효율적으로 처리합니다.
+              * 작은 작업들을 여러 Task로 나누지 말고 하나의 Task로 통합합니다.
+              * 예: "nana.js 파일의 모든 jQuery API를 Vanilla JavaScript로 변환합니다" (여러 개의 작은 변환 Task로 나누지 않음)
+              * 각 Task는 완전하고 독립적으로 실행 가능해야 하며, 한 번의 실행으로 의미 있는 진전을 만들어야 합니다.
+            - **⚠️ 중요: 각 Task의 작업 내용 제한**
+              * 각 Task의 "작업 내용" 또는 "수행 내용" 섹션에는 최대 5개 항목만 포함하세요.
+              * 작업 내용이 5개를 초과하면 가장 중요한 5개만 선택하세요.
+              * 예: "작업 내용: 1) DOM 선택 변환, 2) 이벤트 바인딩 변환, 3) AJAX 변환, 4) DOM 조작 변환, 5) 클래스 조작 변환" (5개만)
+              * 불필요한 세부 항목은 제거하고 핵심 작업만 포함하세요.
+            - 사용자가 명시한 파일 외의 다른 파일을 확인하거나 수정하는 Task는 포함하지 마세요.
+            
+            ⚠️ **최종 확인: Task 수 제한 준수**
+            - Plan을 작성한 후, 전체 Task 수를 세어보세요.
+            - Task 수가 제한을 초과하면 Plan을 다시 작성하세요.
+            - 반드시 제한 내에서 작성해야 합니다.
             """
         ).strip()
 
+        await add_progress("⏳ Plan 초안을 작성합니다...")
         plan_response = self._model.invoke(
             [
                 SystemMessage(content="당신은 DocCo 프로젝트 실행 계획을 작성하는 어시스턴트입니다."),
@@ -1060,17 +1327,49 @@ class GraphRunner:
             ]
         )
         plan_content = self._ensure_text(plan_response)
-        progress.append("🗂 Plan 초안을 작성했습니다.")
+        
+        # Task 수 검증 및 재생성 로직
+        import re
+        task_count = len(re.findall(r'Task\s+\d+', plan_content))
+        max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
+        
+        if task_count > max_tasks:
+            # Task 수가 초과하면 재생성 요청
+            await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. 재생성합니다...")
+            retry_prompt = dedent(
+                f"""
+                {plan_prompt}
+                
+                ⚠️ **이전 Plan의 Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다.**
+                - 반드시 Task 수를 {max_tasks}개 이하로 줄여서 다시 작성하세요.
+                - 작은 작업들을 하나의 Task로 통합하세요.
+                - 불필요한 Task는 제거하세요.
+                - 각 Task는 가능한 한 많은 관련 작업을 포함하여 효율적으로 처리합니다.
+                """
+            ).strip()
+            plan_response = self._model.invoke(
+                [
+                    SystemMessage(content="당신은 DocCo 프로젝트 실행 계획을 작성하는 어시스턴트입니다. Task 수 제한을 반드시 준수해야 합니다."),
+                    HumanMessage(content=retry_prompt),
+                ]
+            )
+            plan_content = self._ensure_text(plan_response)
+            task_count = len(re.findall(r'Task\s+\d+', plan_content))
+            if task_count > max_tasks:
+                await add_progress(f"⚠️ Task 수가 여전히 {task_count}개입니다. 최대 {max_tasks}개로 제한됩니다.")
+        
+        await add_progress("🗂 Plan 초안을 작성했습니다.")
 
+        await add_progress("⏳ Spec.md와 Plan.md를 저장합니다...")
         self._call_tool("write_project_document", filename="Spec.md", contents=spec_content)
         self._call_tool("write_project_document", filename="Plan.md", contents=plan_content)
-        progress.append("💾 Spec.md와 Plan.md를 저장했습니다.")
+        await add_progress("💾 Spec.md와 Plan.md를 저장했습니다.")
 
         plan_structure = self._parse_plan_structure(plan_content)
         return plan_content, plan_structure, progress, complexity
 
-    def _assess_plan_complexity(
-        self, goal: str, spec_content: str, overview: str
+    async def _assess_plan_complexity(
+        self, goal: str, spec_content: str, overview: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
     ) -> tuple[str, List[str]]:
         """Plan의 복잡도를 평가합니다. LLM이 tool을 사용하여 관련 파일을 분석합니다."""
         if not self._model or not self._executor_agent:
@@ -1078,7 +1377,13 @@ class GraphRunner:
             return "medium", []
 
         progress: List[str] = []
-        progress.append("🔍 Plan 복잡도를 평가합니다.")
+        
+        async def add_progress(msg: str) -> None:
+            progress.append(msg)
+            if progress_callback:
+                await progress_callback(msg)
+        
+        await add_progress("🔍 Plan 복잡도를 평가합니다.")
 
         # LLM이 tool을 사용하여 복잡도를 평가하도록 요청
         complexity_prompt = dedent(
@@ -1143,14 +1448,15 @@ class GraphRunner:
                     complexity = "medium"
                 reason = output[:200]  # 처음 200자만 사용
 
-            progress.append(f"📊 복잡도 평가 완료: {complexity}")
+            # 복잡도 평가는 logger로만 출력 (progress_log에는 추가하지 않음)
+            logger.info(f"복잡도 평가 완료: {complexity}")
             if reason:
-                progress.append(f"   이유: {reason[:100]}")
+                logger.info(f"복잡도 평가 이유: {reason[:200]}")
 
             return complexity, progress
         except Exception as exc:
             logger.warning(f"복잡도 평가 중 오류 발생: {exc}, 기본값(medium) 사용")
-            progress.append("⚠️ 복잡도 평가 중 오류 발생, 기본값(medium) 사용")
+            await add_progress("⚠️ 복잡도 평가 중 오류 발생, 기본값(medium) 사용")
             return "medium", progress
 
     def _call_tool(self, name: str, **kwargs) -> str:
@@ -1329,23 +1635,32 @@ class GraphRunner:
 
     # 아래 메서드들은 기존 구현을 재사용합니다.
 
-    def _run_plan_execution(
+    async def _run_plan_execution(
         self,
         conversation_id: str,
         session: PlanSession,
         plan_structure: Dict[str, List[str]],
+        progress_callback: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> GraphResult:
         # Plan 실행 전 파일 변경사항 초기화
         clear_file_changes()
         
-        progress: List[str] = ["▶️ Plan 실행을 시작합니다."]
+        progress: List[str] = []
+        
+        async def add_progress(msg: str) -> None:
+            progress.append(msg)
+            if progress_callback:
+                await progress_callback(msg)
+        
+        await add_progress("▶️ Plan 실행을 시작합니다.")
+        
         all_results: List[Dict[str, str]] = []
         trace_id: Optional[str] = None
 
         for index, (phase, tasks) in enumerate(plan_structure.items(), start=1):
-            progress.append(f"🚀 Phase {index}: {phase} 실행을 시작합니다.")
-            phase_results, phase_trace, phase_logs = self._execute_plan_phase(
-                conversation_id, phase, tasks
+            await add_progress(f"📑 Phase {index}: {phase} 실행을 시작합니다.")
+            phase_results, phase_trace, phase_logs = await self._execute_plan_phase(
+                conversation_id, phase, tasks, phase_index=index, progress_callback=progress_callback
             )
             progress.extend(phase_logs)
             all_results.extend(phase_results)
@@ -1420,9 +1735,11 @@ class GraphRunner:
         self._plan_sessions[conversation_id] = session
 
         # 파일 변경사항 수집 및 diff 생성
+        await add_progress("⏳ 파일 변경사항을 수집합니다...")
         file_changes_list = []
         changes = get_file_changes()
         if changes:
+            await add_progress(f"📁 {len(changes)}개 파일의 변경사항을 발견했습니다.")
             for file_path, (old_content, new_content) in changes.items():
                 # None 값 처리
                 old_content = old_content if old_content is not None else ""
@@ -1433,6 +1750,7 @@ class GraphRunner:
                     continue
                 
                 try:
+                    await add_progress(f"⏳ {file_path}의 diff를 생성합니다...")
                     diff_hunks = generate_diff(old_content, new_content)
                     file_changes_list.append({
                         "file_path": file_path,
@@ -1440,9 +1758,12 @@ class GraphRunner:
                         "new_content": new_content,
                         "diff": diff_hunks,
                     })
+                    await add_progress(f"✅ {file_path}의 diff를 생성했습니다.")
                 except Exception as exc:
                     # diff 생성 실패 시 로그만 남기고 계속 진행
-                    progress.append(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
+                    await add_progress(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
+        else:
+            await add_progress("📁 변경된 파일이 없습니다.")
 
         return GraphResult(
             output="\n".join(summary_lines),
@@ -1453,15 +1774,23 @@ class GraphRunner:
             file_changes=file_changes_list if file_changes_list else None,
         )
 
-    def _execute_plan_phase(
+    async def _execute_plan_phase(
         self,
         conversation_id: str,
         phase_key: str,
         tasks: List[str],
+        phase_index: int = 1,
+        progress_callback: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> tuple[List[Dict[str, str]], Optional[str], List[str]]:
-        progress: List[str] = [
-            f"📑 {phase_key}에 포함된 {len(tasks)}개의 Task를 실행합니다."
-        ]
+        progress: List[str] = []
+        
+        async def add_progress(msg: str) -> None:
+            progress.append(msg)
+            if progress_callback:
+                await progress_callback(msg)
+        
+        await add_progress(f"📑 {phase_key}에 포함된 {len(tasks)}개의 Task를 실행합니다.")
+        
         task_results: List[Dict[str, str]] = []
         trace_id: Optional[str] = None
         total_tasks = len(tasks)
@@ -1469,7 +1798,7 @@ class GraphRunner:
 
         for index, task in enumerate(tasks, start=1):
             thread_id = f"{conversation_id}:{phase_key}:{index}"
-            progress.append(f"🚀 {phase_key} — Task {index}/{total_tasks}: {task}")
+            await add_progress(f"⏳ Phase {phase_index} — Task {index}/{total_tasks} 진행 중: {task}")
             messages = [
                 SystemMessage(content=DOC_CO_SYSTEM_PROMPT),
                 HumanMessage(
@@ -1504,10 +1833,24 @@ class GraphRunner:
 
             error_reason = None
             try:
-                output, trace = self._invoke_executor(
-                    messages, thread_id, intent="execute_phase"
-                )
-                detail = self._safe_strip(output)
+                # Task 실행 시간을 30초로 제한
+                import asyncio
+                try:
+                    output, trace = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            self._invoke_executor,
+                            messages, thread_id, intent="execute_phase"
+                        ),
+                        timeout=30.0
+                    )
+                except asyncio.TimeoutError:
+                    await add_progress(f"⏱️ Phase {phase_index} — Task {index}/{total_tasks} 실행 시간 초과 (30초)")
+                    error_reason = "Task 실행 시간이 30초를 초과했습니다."
+                    status = "failed"
+                    detail = "Task 실행 시간 초과"
+                    trace = None
+                else:
+                    detail = self._safe_strip(output)
                 lowered = detail.lower()
                 if not detail:
                     status = "info"
@@ -1518,7 +1861,26 @@ class GraphRunner:
                     status = "failed"
                     error_reason = detail  # 실패 이유 저장
                 else:
-                    status = "success"
+                    # 파일 수정 완료 또는 작업 완료 키워드 확인
+                    completion_keywords = [
+                        "write_workspace_file",
+                        "파일을 수정했습니다",
+                        "변환 완료",
+                        "변환했습니다",
+                        "변경 완료",
+                        "변경했습니다",
+                        "이미 완료",
+                        "변경 불필요",
+                        "jquery를 사용하지 않습니다",
+                        "찾을 수 없음",
+                        "이미 변환",
+                        "완료되었습니다"
+                    ]
+                    # 작업이 완료되었거나 파일 수정이 완료된 경우 즉시 success로 처리
+                    if any(keyword in lowered for keyword in completion_keywords):
+                        status = "success"
+                    else:
+                        status = "success"  # 기본적으로 success로 처리 (명시적 실패가 아니면)
             except Exception as exc:  # pylint: disable=broad-except
                 detail = f"오류로 중단되었습니다: {exc}"
                 status = "failed"
@@ -1541,14 +1903,16 @@ class GraphRunner:
             )
             trace_id = trace or trace_id
             icon = "✅" if status == "success" else "⚠️" if status == "info" else "❌"
-            display_line = f"{icon} {task_label}"
+            status_text = "완료" if status == "success" else "정보" if status == "info" else "실패"
+            display_line = f"{icon} Phase {phase_index} — Task {index}/{total_tasks} {status_text}: {task}"
             if stored_detail:
                 display_line = f"{display_line} — {stored_detail}"
-            progress.append(display_line)
+            await add_progress(display_line)
 
+        await add_progress("⏳ Plan.md 체크박스를 갱신합니다...")
         self._append_progress_entry(phase_key, task_results)
         self._update_plan_checkboxes(phase_key, task_results)
-        progress.append("☑️ Plan.md 체크박스를 갱신했습니다.")
+        await add_progress("☑️ Plan.md 체크박스를 갱신했습니다.")
 
         return task_results, trace_id, progress
 

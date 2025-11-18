@@ -72,251 +72,35 @@ class FileDiffState {
       this.documentChangeListener.dispose();
     }
 
-    // 문서 변경 이벤트 리스너 등록
-    this.documentChangeListener = vscode.workspace.onDidChangeTextDocument(
-      (event) => {
-        // 해당 파일의 변경사항만 처리
-        if (event.document.uri.toString() === this.uri.toString()) {
-          // 문서 변경 후 decoration 재적용
-          // 약간의 지연을 두어 문서 변경이 완전히 반영된 후 decoration 적용
-          setTimeout(() => {
-            this.applyDecorations();
-          }, 10);
-        }
-      }
-    );
-
-    // 파일을 old_content로 설정하고, diff를 기반으로 변경사항을 시각적으로 표시
-    await this.ensureOldContent();
-    await this.insertAddedLinesTemporarily();
-
-    // 문서 변경 이벤트를 기다린 후 decoration 적용
-    // 문서 변경이 완료된 후 decoration 적용을 위해 약간의 지연
-    await new Promise((resolve) => setTimeout(resolve, 100));
-
-    this.applyDecorations();
-  }
-
-  private async ensureOldContent(): Promise<void> {
-    if (!this.editor) {
-      return;
-    }
-
-    const currentContent = this.editor.document.getText();
-    if (
-      currentContent !== this.oldContent &&
-      !this.isTemporaryContent(currentContent)
-    ) {
-      // 현재 내용이 old_content와 다르고 임시 삽입된 내용도 아니면 old_content로 복원
+    // 최종 코드만 표시 (diff decoration 제거)
+    const currentContent = editor.document.getText();
+    if (currentContent !== this.newContent) {
       const edit = new vscode.WorkspaceEdit();
       const fullRange = new vscode.Range(
-        this.editor.document.positionAt(0),
-        this.editor.document.positionAt(currentContent.length)
+        editor.document.positionAt(0),
+        editor.document.positionAt(currentContent.length)
       );
-      edit.replace(this.uri, fullRange, this.oldContent);
+      edit.replace(this.uri, fullRange, this.newContent);
       await vscode.workspace.applyEdit(edit);
     }
   }
 
-  private isTemporaryContent(content: string): boolean {
-    // 임시로 삽입된 내용인지 확인 (old_content에 추가된 라인이 삽입된 상태)
-    // 간단한 방법: 라인 수가 old_content보다 많으면 임시 내용일 가능성
-    const oldLines = this.oldContent.split("\n").length;
-    const currentLines = content.split("\n").length;
-    return currentLines > oldLines;
-  }
-
-  private async insertAddedLinesTemporarily(): Promise<void> {
-    if (!this.editor) {
-      return;
-    }
-
-    const document = this.editor.document;
-    const currentContent = document.getText();
-
-    // 이미 임시 내용이 삽입되어 있는지 확인
-    if (this.isTemporaryContent(currentContent)) {
-      return;
-    }
-
-    // old_content를 기반으로 추가된 라인을 삽입
-    const edit = new vscode.WorkspaceEdit();
-
-    // diff를 역순으로 적용 (뒤에서부터 수정하여 라인 번호가 변경되지 않도록)
-    const edits: { line: number; text: string }[] = [];
-
-    let oldLineIdx = 0; // old_content의 라인 인덱스
-    let currentLineIdx = 0; // 현재 문서의 라인 인덱스
-
-    for (const hunk of this.diff) {
-      // hunk 시작 위치로 이동 (old_content 기준)
-      const hunkStartOld = hunk.old_start - 1; // 0-based
-
-      // old_content에서 hunk 시작 위치까지 이동
-      while (oldLineIdx < hunkStartOld && oldLineIdx < document.lineCount) {
-        oldLineIdx++;
-        currentLineIdx++;
-      }
-
-      let hunkStartLine = currentLineIdx;
-      let addedLines: string[] = [];
-      let removedCount = 0;
-
-      // hunk 내의 라인들을 순회하면서 추가된 라인을 수집
-      for (const line of hunk.lines) {
-        if (line.type === "removed") {
-          removedCount++;
-          oldLineIdx++;
-          currentLineIdx++;
-        } else if (line.type === "added") {
-          addedLines.push(line.content);
-          // old_content에는 이 라인이 없으므로 oldLineIdx는 증가하지 않음
-          // currentLineIdx는 나중에 추가될 때 증가
-        } else {
-          oldLineIdx++;
-          currentLineIdx++;
-        }
-      }
-
-      // 추가된 라인을 삭제된 라인 다음 위치에 삽입
-      if (addedLines.length > 0) {
-        const insertLine = hunkStartLine + removedCount;
-        if (insertLine >= 0 && insertLine <= document.lineCount) {
-          try {
-            edits.push({
-              line: insertLine,
-              text: addedLines.join("\n") + (addedLines.length > 0 ? "\n" : ""),
-            });
-          } catch {
-            // 무시
-          }
-        }
-      }
-    }
-
-    // 역순으로 적용 (뒤에서부터 수정하여 라인 번호가 변경되지 않도록)
-    for (let i = edits.length - 1; i >= 0; i--) {
-      const editItem = edits[i];
-      if (!editItem) {
-        continue;
-      }
-      const { line, text } = editItem;
-      let insertPos: vscode.Position;
-      if (line < document.lineCount) {
-        insertPos = document.lineAt(line).range.start;
-      } else {
-        // 파일 끝에 삽입
-        const lastLine = document.lineAt(document.lineCount - 1);
-        insertPos = lastLine.range.end;
-      }
-      edit.insert(this.uri, insertPos, text);
-    }
-
-    if (edits.length > 0) {
-      await vscode.workspace.applyEdit(edit);
+  private clearDecorations(): void {
+    // Diff decoration 제거 - 더 이상 사용하지 않음
+    if (this.editor) {
+      this.editor.setDecorations(this.removedDecoration, []);
+      this.editor.setDecorations(this.addedDecoration, []);
     }
   }
 
   private applyDecorations(): void {
-    if (!this.editor) {
-      return;
-    }
+    // Diff decoration 적용 - 더 이상 사용하지 않음
+    // 빈 함수로 유지 (호출되는 곳이 있을 수 있음)
+  }
 
-    const document = this.editor.document;
-    const removedRanges: vscode.Range[] = [];
-    const addedRanges: vscode.Range[] = [];
-
-    // 현재 문서는 old_content + 추가된 라인이 삽입된 상태
-    // diff hunk를 정확히 따라가며 decoration 범위 계산
-    const oldLines = this.oldContent.split("\n");
-
-    // old_content와 현재 문서를 비교하여 정확한 라인 매핑
-    let oldLineIdx = 0; // old_content의 라인 인덱스
-    let currentLineIdx = 0; // 현재 문서의 라인 인덱스
-
-    for (const hunk of this.diff) {
-      // hunk 시작 위치로 이동 (old_content 기준)
-      const hunkStartOld = hunk.old_start - 1; // 0-based
-
-      // old_content에서 hunk 시작 위치까지 이동
-      while (oldLineIdx < hunkStartOld && oldLineIdx < oldLines.length) {
-        oldLineIdx++;
-        currentLineIdx++;
-      }
-
-      const hunkStartCurrentLine = currentLineIdx;
-      let removedCount = 0;
-      let addedLinesInHunk: string[] = [];
-
-      // hunk 내의 라인들을 순회하면서 removed/added 수집
-      // insertAddedLinesTemporarily와 동일한 로직 사용
-      for (const line of hunk.lines) {
-        if (line.type === "removed") {
-          removedCount++;
-        } else if (line.type === "added") {
-          addedLinesInHunk.push(line.content);
-        }
-      }
-
-      // 삭제된 라인 표시 (old_content의 해당 라인)
-      for (let i = 0; i < removedCount; i++) {
-        const lineIdx = hunkStartCurrentLine + i;
-        if (lineIdx >= 0 && lineIdx < document.lineCount) {
-          try {
-            const line = document.lineAt(lineIdx);
-            // 빈 라인은 decoration에서 제외 (시각적으로 이상함)
-            if (line.text.trim().length > 0) {
-              removedRanges.push(line.range);
-            }
-          } catch {
-            // 무시
-          }
-        }
-      }
-
-      // 추가된 라인 표시 (removed 라인 다음에 삽입된 위치)
-      // insertAddedLinesTemporarily에서 insertLine = hunkStartLine + removedCount로 계산했으므로
-      // 동일하게 적용
-      for (let i = 0; i < addedLinesInHunk.length; i++) {
-        const lineIdx = hunkStartCurrentLine + removedCount + i;
-        if (lineIdx >= 0 && lineIdx < document.lineCount) {
-          try {
-            const line = document.lineAt(lineIdx);
-            const addedLineContent = addedLinesInHunk[i];
-            // 빈 라인은 decoration에서 제외 (시각적으로 이상함)
-            // added 라인 자체가 빈 라인이 아니고, 현재 라인도 빈 라인이 아닌 경우만 표시
-            if (
-              addedLineContent &&
-              addedLineContent.trim().length > 0 &&
-              line.text.trim().length > 0
-            ) {
-              addedRanges.push(line.range);
-            }
-          } catch {
-            // 무시
-          }
-        }
-      }
-
-      // 다음 hunk를 위해 인덱스 업데이트
-      // hunk 내의 라인들을 순회하면서 인덱스 업데이트
-      for (const line of hunk.lines) {
-        if (line.type === "removed") {
-          oldLineIdx++;
-          currentLineIdx++;
-        } else if (line.type === "added") {
-          currentLineIdx++;
-          // old_content에는 이 라인이 없으므로 oldLineIdx는 증가하지 않음
-        } else {
-          // unchanged 라인
-          oldLineIdx++;
-          currentLineIdx++;
-        }
-      }
-    }
-
-    this.editor.setDecorations(this.removedDecoration, removedRanges);
-    this.editor.setDecorations(this.addedDecoration, addedRanges);
+  private async insertAddedLinesTemporarily(): Promise<void> {
+    // Diff decoration 제거로 인해 더 이상 사용하지 않음
+    // 빈 함수로 유지 (호출되는 곳이 있을 수 있음)
   }
 
   async accept(): Promise<void> {
@@ -348,40 +132,24 @@ class FileDiffState {
   }
 
   async undo(): Promise<void> {
-    if (this.isApplied) {
-      // 이미 적용된 경우 old_content로 복원
-      if (!this.editor) {
-        // 에디터가 열려있지 않으면 파일에 직접 쓰기
-        await vscode.workspace.fs.writeFile(
-          this.uri,
-          Buffer.from(this.oldContent, "utf8")
-        );
-      } else {
-        // 에디터가 열려있으면 TextEditorEdit 사용
-        const edit = new vscode.WorkspaceEdit();
-        const fullRange = new vscode.Range(
-          this.editor.document.positionAt(0),
-          this.editor.document.positionAt(this.editor.document.getText().length)
-        );
-        edit.replace(this.uri, fullRange, this.oldContent);
-        await vscode.workspace.applyEdit(edit);
-      }
-      this.isApplied = false;
+    // old_content로 복원
+    if (!this.editor) {
+      // 에디터가 열려있지 않으면 파일에 직접 쓰기
+      await vscode.workspace.fs.writeFile(
+        this.uri,
+        Buffer.from(this.oldContent, "utf8")
+      );
     } else {
-      // 아직 적용되지 않은 경우, 임시로 삽입된 추가 라인을 제거하고 old_content로 복원
-      if (this.editor) {
-        const edit = new vscode.WorkspaceEdit();
-        const fullRange = new vscode.Range(
-          this.editor.document.positionAt(0),
-          this.editor.document.positionAt(this.editor.document.getText().length)
-        );
-        edit.replace(this.uri, fullRange, this.oldContent);
-        await vscode.workspace.applyEdit(edit);
-        // old_content로 복원한 후 다시 추가 라인을 삽입하여 diff 표시
-        await this.insertAddedLinesTemporarily();
-      }
+      // 에디터가 열려있으면 TextEditorEdit 사용
+      const edit = new vscode.WorkspaceEdit();
+      const fullRange = new vscode.Range(
+        this.editor.document.positionAt(0),
+        this.editor.document.positionAt(this.editor.document.getText().length)
+      );
+      edit.replace(this.uri, fullRange, this.oldContent);
+      await vscode.workspace.applyEdit(edit);
     }
-    this.applyDecorations();
+    this.isApplied = false;
   }
 
   getCurrentHunkIndex(): number {
@@ -434,13 +202,6 @@ class FileDiffState {
       } catch {
         // 무시
       }
-    }
-  }
-
-  private clearDecorations(): void {
-    if (this.editor) {
-      this.editor.setDecorations(this.removedDecoration, []);
-      this.editor.setDecorations(this.addedDecoration, []);
     }
   }
 
@@ -959,11 +720,42 @@ function openChatPanel(context: vscode.ExtensionContext): void {
 
   const handleServerResult = (result: ChatResult) => {
     if (result.progressLog && result.progressLog.length > 0) {
-      result.progressLog.forEach((entry) => {
+      // 각 메시지를 개별적으로 즉시 표시 (배치 처리 제거)
+      for (const entry of result.progressLog) {
         if (entry?.trim()) {
-          postBot(entry.trim());
+          const trimmedEntry = entry.trim();
+          postBot(trimmedEntry);
+
+          // Notification에 진행 상황 표시
+          if (trimmedEntry.includes("Phase") || trimmedEntry.includes("Task")) {
+            // 진행 중인 작업
+            if (
+              trimmedEntry.includes("진행 중") ||
+              trimmedEntry.includes("⏳")
+            ) {
+              vscode.window.setStatusBarMessage(`DocCo: ${trimmedEntry}`, 3000);
+            }
+            // 완료된 작업
+            else if (
+              trimmedEntry.includes("완료") ||
+              trimmedEntry.includes("✅")
+            ) {
+              vscode.window.showInformationMessage(`DocCo: ${trimmedEntry}`, {
+                modal: false,
+              });
+            }
+            // 실패한 작업
+            else if (
+              trimmedEntry.includes("실패") ||
+              trimmedEntry.includes("❌")
+            ) {
+              vscode.window.showWarningMessage(`DocCo: ${trimmedEntry}`, {
+                modal: false,
+              });
+            }
+          }
         }
-      });
+      }
     }
 
     if (result.planPreview) {
@@ -977,19 +769,22 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       postBot("⚠️ LangGraph에서 비어 있는 응답을 반환했습니다.");
     }
 
+    if (result.fileChanges && result.fileChanges.length > 0) {
+      // 파일 변경사항 표시
+      postBot("⏳ 파일 변경사항을 에디터에 표시합니다...");
+      result.fileChanges.forEach((fileChange) => {
+        openDiffInEditor(workspaceRoot, fileChange);
+      });
+      postBot("✅ 파일 변경사항을 에디터에 표시했습니다.");
+    }
+
     if (result.taskResults && result.taskResults.length > 0) {
+      // Task 결과 처리 (이것이 완료되면 Plan 실행이 완전히 끝남)
       handleTaskResults(result.taskResults);
     }
 
     if (result.traceId) {
       vscode.window.setStatusBarMessage(`DocCo Trace: ${result.traceId}`, 5000);
-    }
-
-    if (result.fileChanges && result.fileChanges.length > 0) {
-      // Open diff view in editor for each file change
-      result.fileChanges.forEach((fileChange) => {
-        openDiffInEditor(workspaceRoot, fileChange);
-      });
     }
   };
 
@@ -1233,11 +1028,10 @@ function openChatPanel(context: vscode.ExtensionContext): void {
           if (oldContent !== newContent) {
             const diff = generateDiff(oldContent, newContent);
             // 변경사항이 있는 hunk만 있는 경우에만 추가
-            const hasChanges = diff.some(
-              (hunk) =>
-                hunk.lines.some(
-                  (line) => line.type === "added" || line.type === "removed"
-                )
+            const hasChanges = diff.some((hunk) =>
+              hunk.lines.some(
+                (line) => line.type === "added" || line.type === "removed"
+              )
             );
             if (hasChanges) {
               changedFiles.push({
@@ -1269,11 +1063,10 @@ function openChatPanel(context: vscode.ExtensionContext): void {
           const newContent = document.getText();
           if (newContent) {
             const diff = generateDiff("", newContent);
-            const hasChanges = diff.some(
-              (hunk) =>
-                hunk.lines.some(
-                  (line) => line.type === "added" || line.type === "removed"
-                )
+            const hasChanges = diff.some((hunk) =>
+              hunk.lines.some(
+                (line) => line.type === "added" || line.type === "removed"
+              )
             );
             if (hasChanges) {
               changedFiles.push({
@@ -1332,8 +1125,39 @@ function openChatPanel(context: vscode.ExtensionContext): void {
         progress.report({ message: "LangGraph 요청 실행 중..." });
 
         try {
-          const result = await session.send(trimmed, workspaceRoot);
-          handleServerResult(result);
+          // 스트리밍 모드 사용
+          const result = await session.sendStream(
+            trimmed,
+            workspaceRoot,
+            (message: string) => {
+              // progress 메시지를 즉시 표시
+              postBot(message);
+
+              // Notification에 진행 상황 표시
+              if (message.includes("Phase") || message.includes("Task")) {
+                // 진행 중인 작업
+                if (message.includes("진행 중") || message.includes("⏳")) {
+                  vscode.window.setStatusBarMessage(`DocCo: ${message}`, 3000);
+                }
+                // 완료된 작업
+                else if (message.includes("완료") || message.includes("✅")) {
+                  vscode.window.showInformationMessage(`DocCo: ${message}`, {
+                    modal: false,
+                  });
+                }
+                // 실패한 작업
+                else if (message.includes("실패") || message.includes("❌")) {
+                  vscode.window.showWarningMessage(`DocCo: ${message}`, {
+                    modal: false,
+                  });
+                }
+              }
+            }
+          );
+
+          // 최종 결과 처리 (progressLog는 이미 스트리밍으로 표시되었으므로 제외)
+          const { progressLog, ...resultWithoutProgress } = result;
+          handleServerResult(resultWithoutProgress);
 
           // 서버에서 fileChanges를 반환하지 않은 경우, 클라이언트에서 파일 변경 감지
           if (!result.fileChanges || result.fileChanges.length === 0) {
@@ -1370,6 +1194,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
           }개의 Task가 실패했습니다. Plan을 점검해주세요.`
         : `✅ 모든 Task를 성공적으로 완료했습니다. (${successes}/${total})`;
 
+    // Plan 실행 완료 후 "Running..." 상태 해제
     PlanPanel.notifyRunResult({
       status: successes < total ? "error" : "success",
       message: summary,
@@ -1620,7 +1445,8 @@ function getWebviewHtml(): string {
     body {
       display: flex;
       flex-direction: column;
-      height: 100vh;
+      min-height: 100vh;
+      max-height: 100vh;
       background: #1e1e1e;
       color: #d4d4d4;
       font-family: 'Consolas', monospace;
@@ -1654,17 +1480,43 @@ function getWebviewHtml(): string {
       border-radius: 5px;
       white-space: pre-wrap;
       word-wrap: break-word;
+      overflow-wrap: break-word;
+      max-width: 100%;
+      box-sizing: border-box;
     }
     
     .user {
       background: #264f78;
       text-align: right;
-      margin-left: 20%;
+      margin-left: auto;
+      max-width: 80%;
     }
     
     .bot {
       background: #1a1a1a;
-      margin-right: 20%;
+      margin-right: auto;
+      max-width: 80%;
+    }
+    
+    .bot.progress {
+      background: #1a2a1a;
+      border-left: 3px solid #0e639c;
+    }
+    
+    .loader {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid #0e639c;
+      border-radius: 50%;
+      border-top-color: transparent;
+      animation: spin 0.8s linear infinite;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    
+    @keyframes spin {
+      to { transform: rotate(360deg); }
     }
     
     .input-container {
@@ -1740,7 +1592,204 @@ function getWebviewHtml(): string {
       vscode.postMessage({ type: 'user', text });
     }
 
-    function append(role, text) {
+    // 메시지 ID 생성 함수 (키워드 기반)
+    // Phase와 Task 번호를 추출하는 함수
+    function extractPhaseTask(text) {
+      // "Phase 1 — Task 13/28" 형식 추출
+      const phaseTaskMatch = text.match(/Phase\s+(\d+)\s*[—\-]\s*Task\s+(\d+)/i);
+      if (phaseTaskMatch) {
+        const phaseNum = phaseTaskMatch[1];
+        const taskNum = phaseTaskMatch[2];
+        return {
+          phase: parseInt(phaseNum, 10),
+          task: parseInt(taskNum, 10),
+          key: 'phase' + phaseNum + '-task' + taskNum
+        };
+      }
+      // Phase만 있는 경우
+      const phaseMatch = text.match(/Phase\s+(\d+)/i);
+      if (phaseMatch) {
+        const phaseNum = phaseMatch[1];
+        return {
+          phase: parseInt(phaseNum, 10),
+          task: null,
+          key: 'phase' + phaseNum
+        };
+      }
+      // 키워드 기반 ID 개선 - 진행 중과 완료 메시지의 키를 일치시키기
+      // 진행 중: "⏳ 워크스페이스 개요를 수집합니다..." → "워크스페이스 개요"
+      const progressMatch = text.match(/⏳\s*(.+?)(?:를|을|을|를|합니다|중입니다|중\.\.\.)/);
+      if (progressMatch) {
+        const key = progressMatch[1].trim();
+        return { phase: null, task: null, key: key };
+      }
+      // 완료: "📂 워크스페이스 개요를 수집했습니다." → "워크스페이스 개요"
+      const completeMatch = text.match(/(?:📂|🧰|📝|🗂|💾|✅|❌|⚠️|🔍|☑️)\s*(.+?)(?:를|을|을|를|했습니다|완료|실패)/);
+      if (completeMatch) {
+        const key = completeMatch[1].trim();
+        return { phase: null, task: null, key: key };
+      }
+      return { phase: null, task: null, key: text.substring(0, 30).replace(/[⏳📂🧰📝🗂💾✅❌⚠️🔍☑️]/g, '').trim() };
+    }
+
+    // 진행 중 메시지를 찾는 함수
+    function findProgressMessage(phaseTaskKey) {
+      const messages = log.querySelectorAll('.message.bot.progress');
+      for (const msg of messages) {
+        const msgText = msg.textContent || '';
+        const msgKey = extractPhaseTask(msgText).key;
+        if (msgKey === phaseTaskKey) {
+          return msg;
+        }
+      }
+      return null;
+    }
+
+    // 같은 Phase 내에서 이전 완료 메시지를 찾는 함수
+    function findPreviousCompletedMessage(currentPhase, currentTask) {
+      if (currentPhase === null || currentTask === null) {
+        return null;
+      }
+      const messages = log.querySelectorAll('.message.bot:not(.progress)');
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i];
+        const msgText = msg.textContent || '';
+        const msgInfo = extractPhaseTask(msgText);
+        
+        // 같은 Phase이고, Task 번호가 현재보다 작은 완료 메시지
+        if (msgInfo.phase === currentPhase && 
+            msgInfo.task !== null && 
+            msgInfo.task < currentTask &&
+            (msgText.includes('✅') || msgText.includes('완료'))) {
+          return msg;
+        }
+      }
+      return null;
+    }
+
+    function append(role, text, isProgress = false) {
+      // 진행 중 메시지인 경우
+      if (isProgress && role === 'bot') {
+        const phaseTaskInfo = extractPhaseTask(text);
+        
+        // 이전 완료 메시지 삭제 (같은 Phase 내에서)
+        if (phaseTaskInfo.phase !== null && phaseTaskInfo.task !== null) {
+          const prevCompleted = findPreviousCompletedMessage(phaseTaskInfo.phase, phaseTaskInfo.task);
+          if (prevCompleted) {
+            prevCompleted.remove();
+          }
+        }
+        
+        // 키워드 기반 메시지의 경우: 이전 완료 메시지 삭제
+        if (phaseTaskInfo.phase === null && phaseTaskInfo.task === null) {
+          // 같은 키를 가진 완료 메시지 찾아서 삭제
+          const messages = log.querySelectorAll('.message.bot:not(.progress)');
+          for (let i = messages.length - 1; i >= 0; i--) {
+            const msg = messages[i];
+            const msgText = msg.textContent || '';
+            const msgInfo = extractPhaseTask(msgText);
+            // 같은 키를 가진 완료 메시지 삭제 (진행 중 메시지가 오면)
+            // 단, Plan.md/Spec.md 생성, 실행 버튼 안내 메시지는 유지
+            if (msgInfo.key === phaseTaskInfo.key && 
+                !msgText.includes('Plan.md') && 
+                !msgText.includes('Spec.md') && 
+                !msgText.includes('실행 버튼')) {
+              msg.remove();
+              break; // 첫 번째 매칭만 삭제
+            }
+          }
+        }
+        
+        const div = document.createElement('div');
+        div.className = 'message ' + role + ' progress';
+        div.setAttribute('data-message-id', phaseTaskInfo.key);
+        const loader = document.createElement('span');
+        loader.className = 'loader';
+        div.appendChild(loader);
+        const textNode = document.createTextNode(text);
+        div.appendChild(textNode);
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+        return;
+      }
+
+      // 완료 메시지인 경우, 진행 중 메시지를 찾아서 완전히 삭제
+      if (role === 'bot' && !isProgress) {
+        const phaseTaskInfo = extractPhaseTask(text);
+        
+        // Phase/Task 관련 메시지가 아닌 경우 (일반 메시지, 명령어 응답 등)
+        if (phaseTaskInfo.phase === null && phaseTaskInfo.task === null) {
+          // 명령어 응답 메시지는 항상 표시 (/help, /plan, /reset)
+          if (text.includes('DocCo LangGraph 모드') || 
+              text.includes('사용 가능한 명령어') ||
+              text.includes('/plan') ||
+              text.includes('/reset') ||
+              text.includes('/help') ||
+              text.includes('LangGraph 세션을 초기화했습니다') ||
+              text.includes('Plan 모드를 시작합니다')) {
+            // 진행 중 메시지가 있으면 삭제
+            const progressMsg = findProgressMessage(phaseTaskInfo.key);
+            if (progressMsg) {
+              progressMsg.remove();
+            }
+            // 명령어 응답 메시지 표시
+            const div = document.createElement('div');
+            div.className = 'message ' + role;
+            div.textContent = text;
+            log.appendChild(div);
+            log.scrollTop = log.scrollHeight;
+            return;
+          }
+          
+          // "Plan.md를 생성했습니다", "Spec.md를 생성했습니다" 같은 특정 메시지만 표시
+          if (text.includes('Plan.md를 생성했습니다') || 
+              text.includes('Spec.md를 생성했습니다') ||
+              text.includes('Spec 초안을 작성했습니다') ||
+              text.includes('실행 버튼을 눌러주세요') ||
+              text.includes('Plan.md를 수정했습니다')) {
+            // 진행 중 메시지가 있으면 삭제
+            const progressMsg = findProgressMessage(phaseTaskInfo.key);
+            if (progressMsg) {
+              progressMsg.remove();
+            }
+            // 완료 메시지 표시
+            const div = document.createElement('div');
+            div.className = 'message ' + role;
+            div.textContent = text;
+            log.appendChild(div);
+            log.scrollTop = log.scrollHeight;
+            return;
+          }
+          // 그 외의 키워드 기반 완료 메시지는 표시하지 않음 (진행 중 메시지가 삭제되면 자동으로 사라짐)
+          // 진행 중 메시지가 있으면 삭제
+          const progressMsg = findProgressMessage(phaseTaskInfo.key);
+          if (progressMsg) {
+            progressMsg.remove();
+          }
+          return;
+        }
+        
+        // Phase/Task 관련 완료 메시지 처리
+        const progressMsg = findProgressMessage(phaseTaskInfo.key);
+        
+        if (progressMsg) {
+          // 진행 중 메시지 완전히 삭제 (교체가 아닌)
+          progressMsg.remove();
+        }
+        
+        // 완료 메시지는 표시하지 않음 (다음 진행 중 메시지가 오면 자동으로 삭제되므로)
+        // 단, 에러 메시지는 표시
+        if (text.includes('❌') || text.includes('실패') || text.includes('오류')) {
+          const div = document.createElement('div');
+          div.className = 'message ' + role;
+          div.textContent = text;
+          log.appendChild(div);
+          log.scrollTop = log.scrollHeight;
+        }
+        return;
+      }
+
+      // 일반 메시지 추가
       const div = document.createElement('div');
       div.className = 'message ' + role;
       div.textContent = text;
@@ -1750,8 +1799,19 @@ function getWebviewHtml(): string {
 
     window.addEventListener('message', e => {
       if (e.data?.type === 'bot') {
-        append('bot', e.data.text);
-        saveMessage('bot', e.data.text);
+        const text = e.data.text || '';
+        // 진행 중인 작업만 로더 표시 (완료된 작업은 로더 제거)
+        const isProgress = text && (
+          text.includes('진행 중') || 
+          text.includes('⏳')
+        ) && !(
+          text.includes('완료') ||
+          text.includes('✅') ||
+          text.includes('❌') ||
+          text.includes('실패')
+        );
+        append('bot', text, isProgress);
+        saveMessage('bot', text);
       }
       
       if (e.data?.type === 'clear') {

@@ -92,6 +92,36 @@ export class LangGraphSession {
     return result;
   }
 
+  async sendStream(
+    input: string,
+    workspace: string,
+    onProgress: (message: string) => void
+  ): Promise<ChatResult> {
+    const payload: ChatPayload = { input };
+    const workspaceToUse = workspace || this.workspaceRoot;
+    
+    if (workspaceToUse) {
+      payload.workspace = workspaceToUse;
+    }
+    if (this.conversationId) {
+      payload.conversationId = this.conversationId;
+    }
+
+    const result = await this.client.chatStream(payload, onProgress);
+
+    if (result.conversationId) {
+      const previousId = this.conversationId;
+      this.conversationId = result.conversationId;
+      
+      // conversationId가 변경되었거나 새로 생성된 경우 storage에 저장
+      if (previousId !== result.conversationId && workspaceToUse) {
+        await this.saveConversationId(workspaceToUse, result.conversationId);
+      }
+    }
+
+    return result;
+  }
+
   async reset(): Promise<void> {
     const previousId = this.conversationId;
     this.conversationId = undefined;
