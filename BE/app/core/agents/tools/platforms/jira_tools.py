@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.crud import crud_auth, crud_token
 from app.models.tokens import TokenSource
 from app.db.session import get_db_session
+from app.utils.encryption import decrypt_value
 
 
 async def get_jira_client(team_id: int, user_id: str, db: AsyncSession) -> JIRA:
@@ -39,7 +40,7 @@ async def get_jira_client(team_id: int, user_id: str, db: AsyncSession) -> JIRA:
 
     # 4. Jira 클라이언트 연결
     try:
-        jira = JIRA(server=settings.JIRA_SERVER, basic_auth=(user.email, token.api_token))
+        jira = JIRA(server=settings.JIRA_SERVER, basic_auth=(user.email, decrypt_value(token.api_token)))
         return jira
     except Exception as e:
         raise HTTPException(status_code=500,

@@ -2,26 +2,31 @@
 GitHub Tools - GitHub API를 활용한 이슈 및 PR 관리
 """
 from typing import Optional
-from github import Github, GithubException
+from github import Github, GithubException, Auth
 from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import crud_token
 from app.db.session import get_db_session
 from app.models.tokens import TokenSource
+from app.utils.encryption import decrypt_value
+
 
 async def get_github_client(team_id: int, db: AsyncSession) -> Github:
     """
-    DB에서 해당 팀의 GitHub 토큰 조회 후 Github 클라이언트 반환
+    DB에서 팀의 GitHub 토큰을 조회하여 Github 클라이언트 객체를 반환합니다.
     """
+    # decrypt=True(기본값)를 통해 복호화된 토큰을 가져옵니다.
     token_record = await crud_token.get_token_by_team_and_source(
         db=db, team_id=team_id, source=TokenSource.GITHUB
     )
-    if not token_record:
-        raise ValueError("해당 팀에 GitHub 토큰이 없습니다.")
 
-    return Github(token_record.api_token)
+    if not token_record or not token_record.api_token:
+        raise ValueError(f"❌ 팀(ID: {team_id})에 GitHub 연동 토큰이 설정되지 않았습니다.")
 
+    # 최신 PyGithub 권장 방식 (Auth 객체 사용)
+    auth = Auth.Token(decrypt_value(token_record.api_token))
+    return Github(auth=auth)
 
 @tool
 async def github_create_issue(team_id: int, repo: str, title: str, body: Optional[str] = None, labels: Optional[str] = None) -> str:
