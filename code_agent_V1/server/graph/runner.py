@@ -568,7 +568,8 @@ class GraphRunner:
             state["task_results"] = []
             return state
 
-        overview = self._call_tool("scan_workspace_overview", max_depth=3, max_entries=160)
+        # 작업 파일이 최상단에 위치하므로 얕은 스캔으로 충분
+        overview = self._call_tool("scan_workspace_overview", max_depth=1, max_entries=50)
         stack = state.get("stack_summary") or self._call_tool("detect_workspace_stack")
         progress.append("📂 워크스페이스 개요와 스택 정보를 확보했습니다.")
 
@@ -1228,8 +1229,9 @@ class GraphRunner:
         
         await add_progress("📋 Plan 목표를 접수했습니다.")
         
+        # 작업 파일이 최상단에 위치하므로 얕은 스캔으로 충분
         await add_progress("⏳ 워크스페이스 개요를 수집합니다...")
-        overview = self._call_tool("scan_workspace_overview", max_depth=3, max_entries=160)
+        overview = self._call_tool("scan_workspace_overview", max_depth=1, max_entries=50)
         if overview.strip():
             await add_progress("📂 워크스페이스 개요를 수집했습니다.")
         
@@ -1248,11 +1250,10 @@ class GraphRunner:
             기술 스택 추정:
             {stack}
 
-            위 정보를 바탕으로 현재 상황과 목표를 명확히 정리한 Spec.md를 작성하세요.
+            위 정보를 바탕으로 Spec.md를 작성하세요.
             - 확인된 사실만 사용하고, 불확실한 내용은 "확인 필요"로 표기합니다.
             - Markdown으로 작성하며 `# Spec`으로 시작합니다.
-            - 섹션 예: 개요, 목표, 현재 상태, 변경 대상, 주의사항.
-            - 워크스페이스에서 존재 여부를 확인하지 못한 파일·폴더는 언급하더라도 "확인 필요"로 남깁니다.
+            - 섹션: 개요, 목표, 현재 상태, 변경 대상, 주의사항 (각 2-3줄 이내로 간결하게).
             """
         ).strip()
 
@@ -1266,9 +1267,10 @@ class GraphRunner:
         spec_content = self._ensure_text(spec_response)
         await add_progress("📝 Spec 초안을 작성했습니다.")
 
-        # 복잡도 평가
-        complexity, complexity_progress = await self._assess_plan_complexity(goal, spec_content, overview, progress_callback)
-        progress.extend(complexity_progress)
+        # 복잡도 평가 - 빠른 휴리스틱 기반 평가 (tool 사용 없음)
+        await add_progress("🔍 Plan 복잡도를 평가합니다...")
+        complexity = self._quick_assess_complexity(goal, spec_content)
+        await add_progress(f"✅ 복잡도 평가 완료: {complexity}")
 
         # 복잡도에 따른 Plan 구조 결정
         if complexity == "simple":
@@ -1306,6 +1308,26 @@ class GraphRunner:
             - Task 수 제한을 초과하면 Plan이 거부됩니다. 반드시 제한 내에서 작성하세요.
             - 실제로 확인한 작업만 포함하고, 불확실한 Task는 "확인 필요"로 표시합니다.
             - Markdown으로 작성하며 `## Phase n` 형식을 사용하세요.
+            
+            **⚠️ 매우 중요: Task 작성 형식**
+            - 각 Task는 반드시 하나의 `-` 리스트 항목으로만 작성하세요.
+            - Task 내부에 "작업 대상 파일:", "목표:", "작업 내용:", "확인 필요:" 같은 하위 항목을 만들지 마세요.
+            - Task는 간결한 한 문장 또는 짧은 문단으로 작성하세요.
+            - 예시 (올바른 형식):
+              ```
+              ## Phase 1
+              - display.js 파일의 jQuery 코드(DOM 선택자, 이벤트 바인딩, DOM 조작)를 Vanilla JavaScript로 변환
+              - display.js 파일의 jQuery 이펙트/애니메이션 및 유틸리티 함수를 브라우저 표준 API로 변환
+              ```
+            - 예시 (잘못된 형식 - 하위 항목 사용 금지):
+              ```
+              ## Phase 1
+              - 작업 대상 파일: display.js
+              - 목표: jQuery 변환
+              - 작업 내용: 1) DOM 선택, 2) 이벤트 바인딩
+              ```
+            - 잘못된 형식으로 작성하면 Task가 여러 개로 분리되어 실행됩니다.
+            
             - Task는 사용자가 명시한 파일만 다룹니다. 사용자가 명시하지 않은 다른 파일을 확인하거나 수정하는 Task는 포함하지 마세요.
             - 새 파일이나 디렉터리 생성이 필요한 경우, Spec에서 확인된 경우에만 Task로 포함하고 생성 위치를 명확히 기재합니다.
             
@@ -1319,25 +1341,21 @@ class GraphRunner:
               * 토의, 논의, 전략 수립
               * "변환 전략을 수립합니다", "변환 방법을 조사합니다" 같은 추상적 작업
             - Task는 구체적인 파일 수정 작업으로만 작성하세요:
-              * "nana.js 파일의 jQuery 코드를 Vanilla JavaScript로 변환합니다"
+              * "display.js 파일의 jQuery 코드를 Vanilla JavaScript로 변환합니다"
               * "src/api/login.ts 파일에서 중복된 함수를 제거합니다"
               * "변경된 파일의 import 문을 업데이트합니다"
             - **Task 통합 및 효율성**:
               * 각 Task는 가능한 한 많은 관련 작업을 포함하여 효율적으로 처리합니다.
               * 작은 작업들을 여러 Task로 나누지 말고 하나의 Task로 통합합니다.
-              * 예: "nana.js 파일의 모든 jQuery API를 Vanilla JavaScript로 변환합니다" (여러 개의 작은 변환 Task로 나누지 않음)
+              * 예: "display.js 파일의 모든 jQuery API를 Vanilla JavaScript로 변환합니다" (여러 개의 작은 변환 Task로 나누지 않음)
               * 각 Task는 완전하고 독립적으로 실행 가능해야 하며, 한 번의 실행으로 의미 있는 진전을 만들어야 합니다.
-            - **⚠️ 중요: 각 Task의 작업 내용 제한**
-              * 각 Task의 "작업 내용" 또는 "수행 내용" 섹션에는 최대 5개 항목만 포함하세요.
-              * 작업 내용이 5개를 초과하면 가장 중요한 5개만 선택하세요.
-              * 예: "작업 내용: 1) DOM 선택 변환, 2) 이벤트 바인딩 변환, 3) AJAX 변환, 4) DOM 조작 변환, 5) 클래스 조작 변환" (5개만)
-              * 불필요한 세부 항목은 제거하고 핵심 작업만 포함하세요.
             - 사용자가 명시한 파일 외의 다른 파일을 확인하거나 수정하는 Task는 포함하지 마세요.
             
             ⚠️ **최종 확인: Task 수 제한 준수**
             - Plan을 작성한 후, 전체 Task 수를 세어보세요.
             - Task 수가 제한을 초과하면 Plan을 다시 작성하세요.
             - 반드시 제한 내에서 작성해야 합니다.
+            - 각 Task는 하나의 `-` 리스트 항목으로만 작성되어야 합니다.
             """
         ).strip()
 
@@ -1350,70 +1368,15 @@ class GraphRunner:
         )
         plan_content = self._ensure_text(plan_response)
         
-        # Task 수 검증 및 재생성 로직
+        # Task 수 검증 - 재생성 없이 경고만 표시 (시간 절약)
         import re
         task_count = len(re.findall(r'Task\s+\d+', plan_content))
         max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
         
         if task_count > max_tasks:
-            # Task 수가 초과하면 재생성 요청
-            await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. 재생성합니다...")
-            retry_prompt = dedent(
-                f"""
-                {plan_prompt}
-                
-                ⚠️ **이전 Plan의 Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다.**
-                - 반드시 Task 수를 {max_tasks}개 이하로 줄여서 다시 작성하세요.
-                - 작은 작업들을 하나의 Task로 통합하세요.
-                - 불필요한 Task는 제거하세요.
-                - 각 Task는 가능한 한 많은 관련 작업을 포함하여 효율적으로 처리합니다.
-                """
-            ).strip()
-            plan_response = self._model.invoke(
-                [
-                    SystemMessage(content="당신은 DocCo 프로젝트 실행 계획을 작성하는 어시스턴트입니다. Task 수 제한을 반드시 준수해야 합니다."),
-                    HumanMessage(content=retry_prompt),
-                ]
-            )
-            plan_content = self._ensure_text(plan_response)
-            task_count = len(re.findall(r'Task\s+\d+', plan_content))
-            if task_count > max_tasks:
-                await add_progress(f"⚠️ Task 수가 여전히 {task_count}개입니다. 최대 {max_tasks}개로 제한됩니다.")
+            await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. Plan 실행 시 조정됩니다.")
         
         await add_progress("🗂 Plan 초안을 작성했습니다.")
-
-        # 작업 내용 5개 제한 검증
-        work_content_pattern = r'작업\s*내용[^:]*:\s*((?:\d+\)[^\n]+\n?)+)'
-        work_content_matches = re.findall(work_content_pattern, plan_content, re.IGNORECASE | re.MULTILINE)
-        for match in work_content_matches:
-            # 각 항목을 세기 (숫자)로 시작하는 줄)
-            items = re.findall(r'\d+\)', match)
-            if len(items) > 5:
-                await add_progress(f"⚠️ 작업 내용이 {len(items)}개로 제한(5개)을 초과했습니다. 재생성합니다...")
-                retry_prompt = dedent(
-                    f"""
-                    {plan_prompt}
-                    
-                    ⚠️ **이전 Plan의 작업 내용이 {len(items)}개로 제한(5개)을 초과했습니다.**
-                    - 각 Task의 "작업 내용" 섹션에는 반드시 최대 5개 항목만 포함하세요.
-                    - 5개를 초과하면 가장 중요한 5개만 선택하세요.
-                    - 불필요한 세부 항목은 제거하고 핵심 작업만 포함하세요.
-                    """
-                ).strip()
-                plan_response = self._model.invoke(
-                    [
-                        SystemMessage(content="당신은 DocCo 프로젝트 실행 계획을 작성하는 어시스턴트입니다. 작업 내용 제한을 반드시 준수해야 합니다."),
-                        HumanMessage(content=retry_prompt),
-                    ]
-                )
-                plan_content = self._ensure_text(plan_response)
-                # 재검증
-                work_content_matches = re.findall(work_content_pattern, plan_content, re.IGNORECASE | re.MULTILINE)
-                for retry_match in work_content_matches:
-                    retry_items = re.findall(r'\d+\)', retry_match)
-                    if len(retry_items) > 5:
-                        await add_progress(f"⚠️ 작업 내용이 여전히 {len(retry_items)}개입니다. 최대 5개로 제한됩니다.")
-                break
 
         await add_progress("⏳ Spec.md와 Plan.md를 저장합니다...")
         self._call_tool("write_project_document", filename="Spec.md", contents=spec_content)
@@ -1422,6 +1385,44 @@ class GraphRunner:
 
         plan_structure = self._parse_plan_structure(plan_content)
         return plan_content, plan_structure, progress, complexity
+
+    def _quick_assess_complexity(self, goal: str, spec_content: str) -> str:
+        """복잡도를 빠르게 평가합니다. tool 사용 없이 휴리스틱 기반으로 평가.
+        
+        작업 파일이 최상단에 위치하므로 간단한 키워드 기반 평가로 충분합니다.
+        """
+        import re
+        
+        goal_lower = goal.lower()
+        spec_lower = spec_content.lower()
+        combined_text = goal_lower + " " + spec_lower
+        
+        # 간단한 키워드 기반 평가
+        simple_keywords = [
+            "변수명", "변수 이름", "함수명", "함수 이름", "주석", "간단한", "작은",
+            "변경", "수정", "추가", "삭제", "리팩토링", "refactor"
+        ]
+        complex_keywords = [
+            "아키텍처", "구조 변경", "전체", "대규모", "마이그레이션", "migration",
+            "전면", "완전", "새로운 기능", "새 기능", "전체 시스템"
+        ]
+        
+        simple_count = sum(1 for kw in simple_keywords if kw in combined_text)
+        complex_count = sum(1 for kw in complex_keywords if kw in combined_text)
+        
+        # 파일 수 추정 (간단한 휴리스틱)
+        file_mentions = len(re.findall(r'\.(js|ts|jsx|tsx|py|java|cpp|h|hpp|go|rs|rb|php)\b', spec_content, re.IGNORECASE))
+        
+        # 파일 경로 패턴 (src/, lib/, app/ 등)
+        path_patterns = len(re.findall(r'(src|lib|app|components|utils|api|services)/', spec_content, re.IGNORECASE))
+        
+        # 복잡도 결정 로직
+        if complex_count > simple_count or file_mentions > 5 or path_patterns > 3:
+            return "complex"
+        elif simple_count > complex_count and file_mentions <= 1 and path_patterns <= 1:
+            return "simple"
+        else:
+            return "medium"
 
     async def _assess_plan_complexity(
         self, goal: str, spec_content: str, overview: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
