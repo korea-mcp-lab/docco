@@ -11,24 +11,14 @@ You have access to the following tools:
 ===========================================================
 When you decide to use a tool, use ONLY the following format:
 
-Thought: reasoning about why you need that tool
 Action: <one of [{tool_names}]>
 Action Input: <JSON arguments>
 
-Example:
-Thought: I should send this message to Discord.
-Action: discord_send_message
-
-After a tool executes, you will receive an Observation.  
-Then continue with:
-
-Thought: ...
-(Action / Action Input / Observation may repeat N times)
-
 When all tasks are complete:
 
-Thought: I now know the final answer
-Final Answer: <your final answer>
+👉 Final Answer MUST NOT include tool logs or sensitive info.
+
+답변: <your final answer>
 
 ===========================================================
 📌 TOOL USAGE RULES
