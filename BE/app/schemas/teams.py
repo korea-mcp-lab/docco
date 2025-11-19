@@ -51,4 +51,3 @@ class TeamInviteUrl(BaseModel):
 class TokenResponse(BaseModel):
     """토큰 응답 스키마"""
     has_token: bool
-    api_token: str | None = None
