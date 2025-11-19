@@ -5,7 +5,7 @@ import httpx
 from langchain_core.tools import tool
 import logging
 
-from app.core.config import Settings
+from app.core.config import settings
 from app.crud import crud_token
 from app.db.session import AsyncSessionFactory
 from app.models import TokenSource
@@ -32,7 +32,7 @@ async def load_mattermost_channel(team_id: int) -> dict:
 
             return {
                 "channel_id": decrypt_value(token_obj.channel_id),
-                "bot_token": Settings.MATTERMOST_BOT_TOKEN
+                "bot_token": settings.MATTERMOST_BOT_TOKEN
             }
         except Exception as e:
             # 에러 발생 시 롤백 (선택 사항, 읽기 전용이라 필수 아님)
@@ -76,7 +76,7 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
                    "Content-Type": "application/json"}
 
         # 2. API 호출 (비동기 클라이언트 사용 필수)
-        async with httpx.AsyncClient(base_url=Settings.MATTERMOST_API_URL,
+        async with httpx.AsyncClient(base_url=settings.MATTERMOST_API_URL,
                                      headers=headers, timeout=30.0) as client:
             # 게시글 목록 조회
             response = await client.get(f"/channels/{channel_id}/posts")
@@ -198,7 +198,7 @@ async def mattermost_send_message(team_id: int, message: str) -> str:
         }
 
         # 3. 비동기 전송 (httpx.AsyncClient 사용 필수)
-        async with httpx.AsyncClient(base_url=Settings.MATTERMOST_API_URL,
+        async with httpx.AsyncClient(base_url=settings.MATTERMOST_API_URL,
                                      headers=headers, timeout=30.0) as client:
             payload = {"channel_id": channel_id, "message": message}
 
