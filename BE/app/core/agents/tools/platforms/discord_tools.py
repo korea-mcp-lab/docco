@@ -5,8 +5,8 @@ import httpx
 
 from app.crud import crud_token
 from app.db.session import AsyncSessionFactory
+from app.core.config import settings
 from app.models import TokenSource
-from app.core.config import Settings
 
 from app.utils.encryption import decrypt_value
 from langchain_core.tools import tool
@@ -31,7 +31,7 @@ async def load_discord_webhook(team_id: int) -> dict:
             return {
                 "webhook_url": decrypt_value(token_obj.webhook_url),
                 "channel_id": decrypt_value(token_obj.channel_id),
-                "bot_token": Settings.DISCORD_BOT_TOKEN
+                "bot_token": settings.DISCORD_BOT_TOKEN
             }
         except Exception as e:
             # 필요시 로깅 추가

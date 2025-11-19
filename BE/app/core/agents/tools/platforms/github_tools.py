@@ -5,7 +5,7 @@ from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import crud_token
-from app.db.session import get_db_session, AsyncSessionFactory
+from app.db.session import AsyncSessionFactory
 from app.models.tokens import TokenSource
 from app.utils.encryption import decrypt_value
 
