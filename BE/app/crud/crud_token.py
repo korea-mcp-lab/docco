@@ -97,4 +97,5 @@ async def create_or_update_token(
 
   await db.commit()
   await db.refresh(token)
+  print(f"✅ [Token Saved] ID: {token.id} 완료")
   return token

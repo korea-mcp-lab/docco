@@ -566,4 +566,9 @@ async def save_token(
   )
 
   message = f"{SOURCE_NAMES[source]} 토큰이 {'업데이트' if existing_token else '저장'}되었습니다."
-  return {"message": message, "team_id": team_id}
+  return SuccessResponse(
+      data={
+        "message": message,
+        "team_id": team_id
+      }
+  )
