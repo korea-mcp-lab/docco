@@ -2,6 +2,7 @@
 Mattermost Tools - Mattermost REST API를 활용한 채널 데이터 읽기 및 메시지 전송
 """
 import httpx
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 import logging
 
@@ -40,45 +41,48 @@ async def load_mattermost_channel(team_id: int) -> dict:
             raise e
 
 @tool(parse_docstring=True)
-async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
+async def mattermost_read_channel(
+    config: RunnableConfig,
+    limit: int = 20
+) -> str:
     """
-        Retrieves recent messages from a specific team's Mattermost channel.
+    Retrieves recent messages from a specific team's Mattermost channel.
 
-        This tool connects to the Mattermost API using the credentials stored for the given team_id.
-        It fetches the latest post history, filters out system messages (e.g., join/leave logs),
-        and resolves user IDs to usernames for better readability.
+    This tool connects to the Mattermost API using the credentials stored for the current team.
+    It fetches the latest post history, filters out system messages (e.g., join/leave logs),
+    and resolves user IDs to usernames for better readability.
 
-        Args:
-            team_id (int): The unique identifier of the team in the database. Used to look up the Mattermost channel_id and bot_token. (Example: 15)
-            limit (int, optional): The maximum number of messages to retrieve. Defaults to 20. Recommended range is 10-100. (Example: 50)
+    Args:
+        limit (int, optional): The maximum number of messages to retrieve. Defaults to 20. Recommended range is 10-100. (Example: 50)
 
-        Contextual Usage:
-            Use this tool when the user asks for a summary of recent discussions (e.g., "What happened in the chat?").
-            Use this tool to gather context before generating a reply or performing an action.
-            Do NOT use this tool to send messages (use mattermost_send_message instead).
-            Precondition: The team must have a valid Mattermost configuration in the database.
+    Contextual Usage:
+        Use this tool when the user asks for a summary of recent discussions (e.g., "What happened in the chat?").
+        Use this tool to gather context before generating a reply or performing an action.
+        Do NOT use this tool to send messages (use mattermost_send_message instead).
 
-        Returns:
-            str: A formatted string containing the list of messages or an error description.
-            Success Response Example: "💬 Mattermost 채널 메시지 (전체: 15개, 표시: 15개): • [UserA]: Hello team! ..."
-            Error Handling: Returns specific error messages starting with ❌ if configuration is missing, channel is empty, or API errors occur.
-        """
-    logger.info(
-        f"========== mattermost_read_channel 호출 (Team: {team_id}, Limit: {limit}) ==========")
+    Returns:
+        str: A formatted string containing the list of messages or an error description.
+    """
+    configuration = config.get("configurable", {})
+    team_id = configuration.get("team_id")
+
+    if not team_id:
+        return "❌ 오류: 시스템 컨텍스트에서 Team ID를 찾을 수 없습니다."
+
+    logger.info(f"========== mattermost_read_channel 호출 (Team: {team_id}, Limit: {limit}) ==========")
 
     try:
-        # 1. 설정 로드
-        config = await load_mattermost_channel(team_id)
-        channel_id = config.get("channel_id")
-        token = config.get("bot_token")
+        # 2. 설정 로드
+        config_data = await load_mattermost_channel(team_id)
+        channel_id = config_data.get("channel_id")
+        token = config_data.get("bot_token")
 
         if not channel_id:
             logger.warning(f"Team {team_id}에 대한 Channel ID가 없습니다.")
             return "❌ Mattermost 채널 ID가 DB에 없습니다."
 
-        # 2. API 호출
-        headers = {"Authorization": f"Bearer {token}",
-                   "Content-Type": "application/json"}
+        # 3. API 호출
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
         async with httpx.AsyncClient(base_url=settings.MATTERMOST_API_URL,
                                      headers=headers, timeout=30.0) as client:
@@ -96,7 +100,7 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
 
             logger.info(f"📥 Raw Posts Count: {len(post_order)}")
 
-            # 3. 메시지 파싱 및 사용자명 해석
+            # 4. 메시지 파싱 및 사용자명 해석
             all_posts_ids = [pid for pid in post_order if pid in post_map]
             all_posts_ids.reverse()  # 과거 -> 현재 순
 
@@ -120,36 +124,33 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
                     try:
                         user_resp = await client.get(f"/users/{user_id}")
                         if user_resp.status_code == 200:
-                            user_cache[user_id] = user_resp.json().get(
-                                "username", "Unknown")
+                            user_cache[user_id] = user_resp.json().get("username", "Unknown")
                         else:
                             user_cache[user_id] = "Unknown"
                     except:
                         user_cache[user_id] = "Unknown"
 
                 author = user_cache[user_id]
-                display_message = message_text[:200] + "..." if len(
-                    message_text) > 200 else message_text
+                display_message = message_text[:200] + "..." if len(message_text) > 200 else message_text
 
                 messages.append(f"• [{author}]: {display_message}")
 
-            # 4. 결과 제한 및 반환
+            # 5. 결과 제한 및 반환
             if len(messages) > limit:
                 messages = messages[-limit:]
 
             post_count = len(messages)
 
-            # [로그 추가] 최종 파싱된 대화 내용 출력
+            # [로그] 최종 파싱된 대화 내용 출력
             logger.info(f"💬 [Mattermost Chat Log - Last {post_count} msgs]")
             for msg in messages:
-                logger.info(msg)  # 여기에 실제 대화 내용이 찍힙니다.
+                logger.info(msg)
             logger.info("============================================")
 
             if not messages:
                 return f"📭 Mattermost 채널에 일반 메시지가 없습니다."
 
-            return f"💬 Mattermost 채널 메시지 (최근 {post_count}개):\n\n" + "\n".join(
-                messages)
+            return f"💬 Mattermost 채널 메시지 (최근 {post_count}개):\n\n" + "\n".join(messages)
 
     except httpx.HTTPStatusError as e:
         error_msg = f"❌ 채널 메시지 조회 실패: {e.response.status_code} - {e.response.text}"
@@ -159,46 +160,56 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
         logger.error(f"❌ Mattermost 채널 읽기 실패: {str(e)}", exc_info=True)
         return f"❌ Mattermost 채널 읽기 실패: {str(e)}"
 
+
 @tool(parse_docstring=True)
-async def mattermost_send_message(team_id: int, message: str) -> str:
+async def mattermost_send_message(
+    message: str,
+    config: RunnableConfig
+) -> str:
     """
-        Sends a message to a specific team's Mattermost channel.
+    Sends a message to a specific team's Mattermost channel.
 
-        This tool retrieves the Mattermost configuration (channel ID, bot token) associated with the `team_id`
-        from the database and sends the provided text to that channel.
+    This tool retrieves the Mattermost configuration (channel ID, bot token) associated with the current team
+    from the database and sends the provided text to that channel.
 
-        Args:
-            team_id (int): The unique identifier of the team in the database. Used to find the target Mattermost channel. (Example: 15)
-            message (str): The content of the message to send. Mattermost supports Markdown (e.g., **bold**, `code`, links). (Example: "Deployment **failed**. Please check the logs.")
+    Args:
+        message (str): The content of the message to send. Mattermost supports Markdown (e.g., **bold**, `code`, links). (Example: "Deployment **failed**. Please check the logs.")
 
-        Contextual Usage:
-            Use this tool to notify users, reply to questions, or report task results.
-            Do NOT use this tool to read messages (use mattermost_read_channel instead).
-            If the message is long, consider summarizing it or using code blocks for clarity.
+    Contextual Usage:
+        Use this tool to notify users, reply to questions, or report task results.
+        Do NOT use this tool to read messages (use mattermost_read_channel instead).
+        If the message is long, consider summarizing it or using code blocks for clarity.
 
-        Returns:
-            str: A status message indicating success or failure.
-            Success: "✅ Mattermost 메시지 전송 완료..."
-            Failure: Returns specific error messages starting with ❌ if configuration is missing or API errors occur.
-        """
+    Returns:
+        str: A status message indicating success or failure.
+    """
+    # 1. Config에서 team_id 추출
+    configuration = config.get("configurable", {})
+    team_id = configuration.get("team_id")
+
+    if not team_id:
+        return "❌ 오류: 시스템 컨텍스트에서 Team ID를 찾을 수 없습니다."
+
     channel_id = None  # 에러 핸들링 시 참조를 위해 초기화
-    print("========== mattermost_send_message 호출 ==========")
+    print(f"========== mattermost_send_message 호출 (Team: {team_id}) ==========")
+
     try:
-        # 1. 설정 로드
+        # 2. 설정 로드
         data = await load_mattermost_channel(team_id)
         channel_id = data.get("channel_id")
         token = data.get("bot_token")
-        print(f"MATTERMOST_BOT_TOKEN : {token}")
+        print(f"MATTERMOST_BOT_TOKEN (masked): {token[:5]}...")  # 보안상 마스킹
+
         if not channel_id:
             return "❌ Mattermost 채널 ID가 DB에 없습니다."
 
-        # 2. API 요청 준비
+        # 3. API 요청 준비
         headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json"
         }
 
-        # 3. 비동기 전송 (httpx.AsyncClient 사용 필수)
+        # 4. 비동기 전송
         async with httpx.AsyncClient(base_url=settings.MATTERMOST_API_URL,
                                      headers=headers, timeout=30.0) as client:
             payload = {"channel_id": channel_id, "message": message}
@@ -209,8 +220,7 @@ async def mattermost_send_message(team_id: int, message: str) -> str:
             post = response.json()
             post_id = post.get("id", "Unknown")
 
-        # 4. 결과 반환
-        # 메시지가 너무 길면 결과창에서 잘라서 보여줌
+        # 5. 결과 반환
         display_msg = message[:100] + "..." if len(message) > 100 else message
         return f"✅ Mattermost 메시지 전송 완료\n채널 ID: {channel_id}\n메시지 ID: {post_id}\n전송 내용: {display_msg}"
 
