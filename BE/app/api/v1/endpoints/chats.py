@@ -120,7 +120,7 @@ async def send_message(
     agent_config = AgentConfig(
         messages=[HumanMessage(content=message_in.content)],
         thread_id=chat_room_id, 
-        user_id=current_user.user_id,
+        user_id=current_user.userId,
         team_id=db_chat.team_id,
         api_tokens=api_tokens_dict 
     )
