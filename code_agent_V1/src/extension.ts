@@ -1481,7 +1481,7 @@ function getWebviewHtml(): string {
       white-space: pre-wrap;
       word-wrap: break-word;
       overflow-wrap: break-word;
-      max-width: 100%;
+      max-width: 65%;
       box-sizing: border-box;
     }
     
@@ -1489,13 +1489,13 @@ function getWebviewHtml(): string {
       background: #264f78;
       text-align: right;
       margin-left: auto;
-      max-width: 80%;
+      max-width: 50%;
     }
     
     .bot {
       background: #1a1a1a;
       margin-right: auto;
-      max-width: 80%;
+      max-width: 50%;
     }
     
     .bot.progress {

@@ -230,11 +230,19 @@ class GraphRunner:
                     )
 
         if user_input.startswith("/plan-run"):
-            return GraphResult(
-                output="Plan을 먼저 생성한 뒤 실행할 수 있습니다. `/plan` 명령으로 새 Plan을 만들어주세요.",
-                conversation_id=conversation_id,
-                progress_log=["⚠️ Plan 세션을 찾지 못했습니다."],
-            )
+            # 세션이 없어도 Plan.md 파일이 있으면 실행 가능
+            plan_path = (self._workspace_root or Path.cwd()) / "docs" / "Plan.md"
+            if plan_path.exists():
+                # Plan.md 파일이 있으면 임시 세션을 생성하여 실행
+                workspace_root = self._workspace_root or Path.cwd()
+                temp_session = PlanSession(workspace=workspace_root)
+                return self._handle_plan_run(conversation_id, temp_session, user_input)
+            else:
+                return GraphResult(
+                    output="Plan을 먼저 생성한 뒤 실행할 수 있습니다. `/plan` 명령으로 새 Plan을 만들어주세요.",
+                    conversation_id=conversation_id,
+                    progress_log=["⚠️ Plan 세션을 찾지 못했고 Plan.md 파일도 없습니다."],
+                )
 
         initial_state: DoccoState = {
             "user_request": user_input,
@@ -354,14 +362,24 @@ class GraphRunner:
                     return
 
         if user_input.startswith("/plan-run"):
-            result = GraphResult(
-                output="Plan을 먼저 생성한 뒤 실행할 수 있습니다. `/plan` 명령으로 새 Plan을 만들어주세요.",
-                conversation_id=conversation_id,
-                progress_log=["⚠️ Plan 세션을 찾지 못했습니다."],
-            )
-            await call_progress_callback("⚠️ Plan 세션을 찾지 못했습니다.")
-            yield result
-            return
+            # 세션이 없어도 Plan.md 파일이 있으면 실행 가능
+            plan_path = (self._workspace_root or Path.cwd()) / "docs" / "Plan.md"
+            if plan_path.exists():
+                # Plan.md 파일이 있으면 임시 세션을 생성하여 실행
+                workspace_root = self._workspace_root or Path.cwd()
+                temp_session = PlanSession(workspace=workspace_root)
+                result = await self._handle_plan_run(conversation_id, temp_session, user_input, call_progress_callback)
+                yield result
+                return
+            else:
+                result = GraphResult(
+                    output="Plan을 먼저 생성한 뒤 실행할 수 있습니다. `/plan` 명령으로 새 Plan을 만들어주세요.",
+                    conversation_id=conversation_id,
+                    progress_log=["⚠️ Plan 세션을 찾지 못했고 Plan.md 파일도 없습니다."],
+                )
+                await call_progress_callback("⚠️ Plan 세션을 찾지 못했고 Plan.md 파일도 없습니다.")
+                yield result
+                return
 
         # progress_log를 ProgressList로 교체
         progress_list = ProgressList(progress_callback)
@@ -1133,25 +1151,15 @@ class GraphRunner:
     async def _handle_plan_run(
         self, conversation_id: str, session: PlanSession, user_input: str, progress_callback: Optional[Callable[[str], Awaitable[None]]] = None
     ) -> GraphResult:
-        parts = user_input.split(maxsplit=1)
-        token = parts[1].strip() if len(parts) > 1 else ""
-        if not token or not session.plan_token or token != session.plan_token:
-            result = GraphResult(
-                output="Plan 실행 토큰이 일치하지 않습니다. Plan 내용을 다시 확인해주세요.",
-                conversation_id=conversation_id,
-                progress_log=["⚠️ 잘못된 Plan 실행 요청입니다."],
-            )
-            if progress_callback:
-                await progress_callback("⚠️ 잘못된 Plan 실행 요청입니다.")
-            return result
-
+        # 먼저 Plan.md 파일 확인
         plan_path = (self._workspace_root or Path.cwd()) / "docs" / "Plan.md"
         plan_markdown = ""
         if plan_path.exists():
             plan_markdown = plan_path.read_text(encoding="utf-8")
-        elif session.plan_markdown:
+        elif session and session.plan_markdown:
             plan_markdown = session.plan_markdown
 
+        # Plan.md가 없으면 오류 반환
         if not plan_markdown.strip():
             result = GraphResult(
                 output="Plan.md가 비어 있어 실행할 수 없습니다. Plan을 먼저 작성하거나 다시 생성해주세요.",
@@ -1161,6 +1169,20 @@ class GraphRunner:
             if progress_callback:
                 await progress_callback("⚠️ 실행 가능한 Plan 내용을 찾지 못했습니다.")
             return result
+
+        # 세션이 있고 토큰이 제공된 경우에만 토큰 검증
+        parts = user_input.split(maxsplit=1)
+        token = parts[1].strip() if len(parts) > 1 else ""
+        if session and session.plan_token and token:
+            if token != session.plan_token:
+                result = GraphResult(
+                    output="Plan 실행 토큰이 일치하지 않습니다. Plan 내용을 다시 확인해주세요.",
+                    conversation_id=conversation_id,
+                    progress_log=["⚠️ 잘못된 Plan 실행 요청입니다."],
+                )
+                if progress_callback:
+                    await progress_callback("⚠️ 잘못된 Plan 실행 요청입니다.")
+                return result
 
         plan_structure = self._parse_plan_structure(plan_markdown)
         if not plan_structure:
@@ -1359,6 +1381,39 @@ class GraphRunner:
                 await add_progress(f"⚠️ Task 수가 여전히 {task_count}개입니다. 최대 {max_tasks}개로 제한됩니다.")
         
         await add_progress("🗂 Plan 초안을 작성했습니다.")
+
+        # 작업 내용 5개 제한 검증
+        work_content_pattern = r'작업\s*내용[^:]*:\s*((?:\d+\)[^\n]+\n?)+)'
+        work_content_matches = re.findall(work_content_pattern, plan_content, re.IGNORECASE | re.MULTILINE)
+        for match in work_content_matches:
+            # 각 항목을 세기 (숫자)로 시작하는 줄)
+            items = re.findall(r'\d+\)', match)
+            if len(items) > 5:
+                await add_progress(f"⚠️ 작업 내용이 {len(items)}개로 제한(5개)을 초과했습니다. 재생성합니다...")
+                retry_prompt = dedent(
+                    f"""
+                    {plan_prompt}
+                    
+                    ⚠️ **이전 Plan의 작업 내용이 {len(items)}개로 제한(5개)을 초과했습니다.**
+                    - 각 Task의 "작업 내용" 섹션에는 반드시 최대 5개 항목만 포함하세요.
+                    - 5개를 초과하면 가장 중요한 5개만 선택하세요.
+                    - 불필요한 세부 항목은 제거하고 핵심 작업만 포함하세요.
+                    """
+                ).strip()
+                plan_response = self._model.invoke(
+                    [
+                        SystemMessage(content="당신은 DocCo 프로젝트 실행 계획을 작성하는 어시스턴트입니다. 작업 내용 제한을 반드시 준수해야 합니다."),
+                        HumanMessage(content=retry_prompt),
+                    ]
+                )
+                plan_content = self._ensure_text(plan_response)
+                # 재검증
+                work_content_matches = re.findall(work_content_pattern, plan_content, re.IGNORECASE | re.MULTILINE)
+                for retry_match in work_content_matches:
+                    retry_items = re.findall(r'\d+\)', retry_match)
+                    if len(retry_items) > 5:
+                        await add_progress(f"⚠️ 작업 내용이 여전히 {len(retry_items)}개입니다. 최대 5개로 제한됩니다.")
+                break
 
         await add_progress("⏳ Spec.md와 Plan.md를 저장합니다...")
         self._call_tool("write_project_document", filename="Spec.md", contents=spec_content)
@@ -1657,10 +1712,18 @@ class GraphRunner:
         all_results: List[Dict[str, str]] = []
         trace_id: Optional[str] = None
 
-        for index, (phase, tasks) in enumerate(plan_structure.items(), start=1):
-            await add_progress(f"📑 Phase {index}: {phase} 실행을 시작합니다.")
+        for phase, tasks in plan_structure.items():
+            # Phase 제목에서 번호 추출 (예: "Phase 1" -> 1)
+            phase_num_match = re.match(r"Phase\s+(\d+)", phase)
+            if phase_num_match:
+                phase_index = int(phase_num_match.group(1))
+            else:
+                # 번호를 찾을 수 없는 경우 enumerate 사용
+                phase_index = list(plan_structure.keys()).index(phase) + 1
+            
+            await add_progress(f"📑 Phase {phase_index}: {phase} 실행을 시작합니다.")
             phase_results, phase_trace, phase_logs = await self._execute_plan_phase(
-                conversation_id, phase, tasks, phase_index=index, progress_callback=progress_callback
+                conversation_id, phase, tasks, phase_index=phase_index, progress_callback=progress_callback
             )
             progress.extend(phase_logs)
             all_results.extend(phase_results)
@@ -1764,6 +1827,12 @@ class GraphRunner:
                     await add_progress(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
         else:
             await add_progress("📁 변경된 파일이 없습니다.")
+
+        # Plan 완료 메시지 추가
+        if fail_count == 0:
+            await add_progress("✅ 모든 plan의 task가 완료되었습니다. 새로운 작업을 진행해보세요.")
+        else:
+            await add_progress(f"⚠️ Plan 실행이 완료되었습니다. ({fail_count}개 Task 실패)")
 
         return GraphResult(
             output="\n".join(summary_lines),

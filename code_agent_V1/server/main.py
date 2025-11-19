@@ -44,6 +44,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
+     root_path="/extension",
     title="DocCo LangGraph Server",
     version="0.1.0",
     lifespan=lifespan,
