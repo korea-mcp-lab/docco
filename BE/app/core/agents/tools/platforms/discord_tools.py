@@ -7,6 +7,7 @@ from app.crud import crud_token
 from app.db.session import AsyncSessionFactory
 from app.core.config import settings
 from app.models import TokenSource
+from langchain_core.runnables import RunnableConfig
 
 from app.utils.encryption import decrypt_value
 from langchain_core.tools import tool
@@ -38,7 +39,7 @@ async def load_discord_webhook(team_id: int) -> dict:
             raise e
 
 @tool(parse_docstring=True)
-async def discord_send_message(team_id: int, message: str) -> str:
+async def discord_send_message(message: str, config: RunnableConfig) -> str:
     """
         Sends a text message to a specific team's Discord channel using a Webhook.
 
@@ -61,6 +62,12 @@ async def discord_send_message(team_id: int, message: str) -> str:
             Failure (Network/API): "❌ Discord 전송 실패 {status_code}: {error_message}"
         """
     print("========== discord_send_message 호출 ==========")
+    # 1. Config에서 team_id 추출 (Agent가 주입해줌)
+    configuration = config.get("configurable", {})
+    team_id = configuration.get("team_id")
+
+    if not team_id:
+        return "❌ 오류: 시스템 컨텍스트에서 Team ID를 찾을 수 없습니다."
     # 1. DB에서 웹훅 URL 및 설정 로드
     try:
         config = await load_discord_webhook(team_id)
@@ -91,8 +98,8 @@ async def discord_send_message(team_id: int, message: str) -> str:
 
 @tool(parse_docstring=True)
 async def discord_get_messages(
-    team_id: int,
-    limit: int = 50,
+    config: RunnableConfig,
+    limit: int = 50
 ) -> str:
     """
         Retrieves recent messages from a specific team's Discord channel.
@@ -115,12 +122,17 @@ async def discord_get_messages(
             Success Response Format: "📬 Recent {count} messages (Channel: {channel_id}): • [UserA] (2024-01-01): Hello world..."
             Error Handling: Returns specific error messages starting with ❌ if configuration is missing, permission is denied (403), channel not found (404), or token is invalid (401).
         """
+    configuration = config.get("configurable", {})
+    team_id = configuration.get("team_id")
+
+    if not team_id:
+        return "❌ 오류: 시스템 컨텍스트에서 Team ID를 찾을 수 없습니다."
     try:
         # DB에서 팀의 Discord 정보 로드
-        config = await load_discord_webhook(team_id)
+        tokens = await load_discord_webhook(team_id)
 
-        channel_id = config.get("channel_id")
-        bot_token = config.get("bot_token")
+        channel_id = tokens.get("channel_id")
+        bot_token = tokens.get("bot_token")
 
         if not channel_id:
             return "❌ Discord 채널 ID가 없습니다. DB에 저장된 channel_id를 확인하세요."

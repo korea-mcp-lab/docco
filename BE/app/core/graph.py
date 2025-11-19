@@ -57,7 +57,6 @@ class SuperVisor:
         "thread_id": config.thread_id,
         "user_id": config.user_id,
         "team_id": config.team_id,
-        "api_tokens": config.api_tokens
       }
     }
 
