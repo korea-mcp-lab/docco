@@ -165,26 +165,34 @@ class SupervisorRequest(BaseModel):
 @router.post("/invoke/supervisor", tags=["Agent"])
 async def invoke_supervisor_agent(
     request: SupervisorRequest,
-    current_user = Depends(get_current_user), # 인증 비활성화
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session)
 ):
     """
     - **message**: 사용자가 입력한 메시지
     - **team_id**: 현재 사용자가 속한 팀 ID
     """
+    # 팀의 모든 토큰 조회
+    api_tokens_dict: Dict[TokenSource, str] = await crud_token.get_tokens_by_team(
+        db=db, 
+        team_id=request.team_id
+    )
+    
     # LangGraph state 객체 생성
     state = {
         "messages": [HumanMessage(content=request.message)],
         "team_id": request.team_id,
         "user_id": current_user.id,
-        "api_tokens": {}, # TODO: 토큰 정보 필요시 crud에서 조회하여 추가
+        "api_tokens": api_tokens_dict,
     }
+    
     try:
         agent_config = AgentConfig(
             messages=[HumanMessage(content=request.message)],
             thread_id=1,
             user_id=current_user.id,
             team_id=request.team_id,
-            api_tokens={}
+            api_tokens=api_tokens_dict
         )
 
         final_state = await super_visor.ainvoke(agent_config)
