@@ -16,6 +16,7 @@ from app.schemas.teams import (
   TokenResponse,
   TeamMember
 )
+from app.schemas.tokens import TokenSaveRequest
 from app.utils.parsing import extract_github_repo_path
 
 router = APIRouter()
@@ -485,10 +486,7 @@ async def get_token(
 async def save_token(
     team_id: int,
     source: TokenSource,
-    api_token: Optional[str] = Body(None, embed=True, description="API 토큰"),
-    project_name: Optional[str] = Body(None, embed=True),
-    channel_id: Optional[str] = Body(None, embed=True),
-    webhook_url: Optional[str] = Body(None, embed=True),
+    token_data: TokenSaveRequest,
     current_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session)
 ):
@@ -518,8 +516,14 @@ async def save_token(
     raise HTTPException(status_code=403,
                         detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 저장할 권한이 없습니다.")
 
+  # [변수 추출] 모델에서 데이터를 꺼냅니다.
+  api_token = token_data.api_token
+  project_name = token_data.project_name
+  channel_id = token_data.channel_id
+  webhook_url = token_data.webhook_url
+
   # =========================================================
-  # [수정됨] 소스별 유효성 검사 및 데이터 전처리
+  # 소스별 유효성 검사 및 데이터 전처리
   # =========================================================
 
   # 2-1. JIRA: 이메일, URL(project_name) 필수
@@ -532,19 +536,13 @@ async def save_token(
 
   # 2-2. GitHub: 레포지토리 URL(project_name) 처리
   if source == TokenSource.GITHUB:
-    # 토큰이 새로 들어오는 경우, 레포지토리 URL도 확인 권장
     if project_name:
       try:
-        # 파싱하여 'owner/repo' 형태로 변환
         clean_repo = extract_github_repo_path(project_name)
-
-        # 간단한 검증: '/'가 포함되어 있어야 owner/repo 구조임
         if "/" not in clean_repo:
           raise ValueError("잘못된 레포지토리 형식")
-
-        # 변환된 값을 project_name 변수에 덮어씌움 -> DB에 이 형태로 저장됨
+        # 변환된 값을 변수에 덮어씌움
         project_name = clean_repo
-
       except Exception:
         raise HTTPException(
             status_code=400,
@@ -555,13 +553,14 @@ async def save_token(
   existing_token = await crud_token.get_token_by_team_and_source(db, team_id,
                                                                  source)
 
-  # 4. 저장/업데이트 (파싱된 project_name이 들어감)
+  # 4. 저장/업데이트
+  # Discord의 경우 webhook_url과 channel_id가 여기서 확실하게 전달됩니다.
   token = await crud_token.create_or_update_token(
       db,
       team_id,
       source,
       api_token=api_token,
-      project_name=project_name,  # GitHub인 경우 'SoTaeHo/JavaAlgorhitm'으로 들어감
+      project_name=project_name,
       channel_id=channel_id,
       webhook_url=webhook_url
   )
