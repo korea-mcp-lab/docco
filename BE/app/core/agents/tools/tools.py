@@ -27,7 +27,9 @@ from app.core.agents.tools.platforms.jira_tools import (
     jira_list_projects,
     jira_create_issue,
     jira_search_issues,
-    jira_add_comment
+    jira_add_comment,
+    jira_get_issue_details,
+    jira_transition_issue
 )
 
 # Mattermost 도구
@@ -40,7 +42,9 @@ from app.core.agents.tools.platforms.mattermost_tools import (
 from app.core.agents.tools.platforms.github_tools import (
     github_create_issue,
     github_list_issues,
-    github_get_repo_info
+    github_get_repo_info,
+    github_list_repos,
+    github_get_issue_details
 )
 
 # Multi-Agent 도구 임포트
@@ -73,7 +77,9 @@ ALL_TOOLS: List[BaseTool] = [
     jira_create_issue,
     jira_search_issues,
     jira_add_comment,
-    
+    jira_get_issue_details,
+    jira_transition_issue,
+
     # Mattermost 도구 (2개)
     mattermost_read_channel,
     mattermost_send_message,
@@ -81,7 +87,9 @@ ALL_TOOLS: List[BaseTool] = [
     # GitHub 도구 (3개)
     github_create_issue,
     github_list_issues,
-    github_get_repo_info
+    github_get_repo_info,
+    github_list_repos,
+    github_get_issue_details
 ]
 
 SUPERVISOR_TOOLS: List[BaseTool] = [
