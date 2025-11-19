@@ -19,7 +19,7 @@ from app.models.tokens import TokenSource
 class AgentConfig(BaseModel):
   messages: List[BaseMessage]
   thread_id: int
-  user_id: int
+  user_id: str
   team_id: int
   api_tokens: Dict[TokenSource, str]
 
