@@ -25,6 +25,8 @@ export const getTypeName = (type: string) => {
       return '기술문서';
     case 'spec':
       return '스펙 문서';
+      case 'guide':
+        return '가이드 문서';
     default:
       return '전체 문서';
   }
