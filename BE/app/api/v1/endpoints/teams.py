@@ -465,16 +465,11 @@ async def get_token(
   token = await crud_token.get_token_by_team_and_source(
       db, team_id, source
   )
-  if not token:
-    return {"has_token": False}
-
-  # JIRA일 경우 email, project_name 포함
-  data = {"has_token": True, "api_token": token.api_token}
-  if source == TokenSource.JIRA:
-    data.update(
-        {"email": current_user.email, "project_name": token.project_name})
-
-  return data
+  return SuccessResponse(
+      data=TokenResponse(
+          has_token=(token is not None),
+      )
+  )
 
 
 @router.post(
