@@ -144,8 +144,9 @@ export default function Sidebar({ mode, onModeChange, onDocumentTypeSelect, onCh
     { id: 'all', name: '전체 문서', icon: 'ri-file-list-3-line', count: totalDocs },
     { id: 'meeting', name: '회의록', icon: 'ri-team-line', count: getCategoryCount('meeting') },
     { id: 'retrospective', name: '회고록', icon: 'ri-feedback-line', count: getCategoryCount('retrospective') },
-    { id: 'technical', name: '기술문서', icon: 'ri-code-box-line', count: getCategoryCount('technical') },
-    { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: getCategoryCount('spec') }
+    { id: 'guide', name: '가이드 문서', icon: 'ri-guide-line', count: getCategoryCount('guide') },
+    { id: 'technical', name: '기술 문서', icon: 'ri-code-box-line', count: getCategoryCount('technical') },
+    { id: 'spec', name: '스펙 문서', icon: 'ri-file-chart-line', count: getCategoryCount('spec') },
   ];
 
   return (
