@@ -10,7 +10,7 @@ from app.schemas.chatrooms import (
     ChatRoomCreate, ChatRoomRead, MessageRead, MessageCreate, DeleteSuccessData
 )
 from app.schemas.response import SuccessResponse
-from app.core.graph import super_visor, AgentConfig 
+from app.core.graph import AgentConfig
 from langchain_core.messages import HumanMessage
 from app.crud import crud_token
 from app.api.v1.endpoints.streaming import process_and_broadcast_message
@@ -120,7 +120,7 @@ async def send_message(
     agent_config = AgentConfig(
         messages=[HumanMessage(content=message_in.content)],
         thread_id=chat_room_id, 
-        user_id=current_user.id,
+        user_id=current_user.user_id,
         team_id=db_chat.team_id,
         api_tokens=api_tokens_dict 
     )
@@ -156,50 +156,3 @@ async def delete_chat_room(
 # ===================================================================================
 # 새로 만든 agent_v4_graph에서 컴파일된 app을 가져옵니다.
 from pydantic import BaseModel
-
-class SupervisorRequest(BaseModel):
-    message: str
-    team_id: int
-
-@router.post("/invoke/supervisor", tags=["Agent"])
-async def invoke_supervisor_agent(
-    request: SupervisorRequest,
-    current_user = Depends(get_current_user), # 인증 비활성화
-):
-    """
-    - **message**: 사용자가 입력한 메시지
-    - **team_id**: 현재 사용자가 속한 팀 ID
-    """
-    # LangGraph state 객체 생성
-    state = {
-        "messages": [HumanMessage(content=request.message)],
-        "team_id": request.team_id,
-        "user_id": current_user.id,
-        "api_tokens": {}, # TODO: 토큰 정보 필요시 crud에서 조회하여 추가
-    }
-    try:
-        agent_config = AgentConfig(
-            messages=[HumanMessage(content=request.message)],
-            thread_id=1,
-            user_id=current_user.user_id,
-            team_id=request.team_id,
-            api_tokens={}
-        )
-
-        final_state = await super_visor.ainvoke(agent_config)
-
-        # 최종 상태에서 필요한 정보만 추출하여 반환
-        response_data = {
-            "next_agent": final_state.get("next_agent"),
-            "routing_context": final_state.get("routing_context"),
-            "final_message": final_state["messages"][-1].content if final_state.get("messages") else None
-        }
-
-        return {"data": response_data}
-
-    except ValueError as ve:
-        raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        print(f"❌ Supervisor Agent (V4) invocation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"에이전트 호출 중 오류 발생: {str(e)}")
-
