@@ -182,12 +182,13 @@ async def mattermost_send_message(team_id: int, message: str) -> str:
             Failure: Returns specific error messages starting with ❌ if configuration is missing or API errors occur.
         """
     channel_id = None  # 에러 핸들링 시 참조를 위해 초기화
+    print("========== mattermost_send_message 호출 ==========")
     try:
         # 1. 설정 로드
         data = await load_mattermost_channel(team_id)
         channel_id = data.get("channel_id")
         token = data.get("bot_token")
-
+        print(f"MATTERMOST_BOT_TOKEN : {token}")
         if not channel_id:
             return "❌ Mattermost 채널 ID가 DB에 없습니다."
 

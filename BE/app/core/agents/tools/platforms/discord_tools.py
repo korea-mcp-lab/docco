@@ -60,6 +60,7 @@ async def discord_send_message(team_id: int, message: str) -> str:
             Failure (Missing Config): "❌ Team ID {id}에 대한 Discord Webhook URL이 설정되지 않았습니다."
             Failure (Network/API): "❌ Discord 전송 실패 {status_code}: {error_message}"
         """
+    print("========== discord_send_message 호출 ==========")
     # 1. DB에서 웹훅 URL 및 설정 로드
     try:
         config = await load_discord_webhook(team_id)
