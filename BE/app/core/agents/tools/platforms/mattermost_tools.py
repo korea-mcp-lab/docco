@@ -7,7 +7,7 @@ import logging
 
 from app.core.config import Settings
 from app.crud import crud_token
-from app.db.session import get_db_session
+from app.db.session import AsyncSessionFactory
 from app.models import TokenSource
 from app.utils.encryption import decrypt_value
 
@@ -18,19 +18,26 @@ async def load_mattermost_channel(team_id: int) -> dict:
     """
     DB에서 Mattermost 채널 ID와 bot token 가져오기
     """
-    async with get_db_session() as db:
-        token_obj = await crud_token.get_token_by_team_and_source(
-            db=db,
-            team_id=team_id,
-            source=TokenSource.MATTERMOST
-        )
-        if not token_obj:
-            return {}
-        return {
-            "channel_id": decrypt_value(token_obj.channel_id),
-            "bot_token": Settings.MATTERMOST_BOT_TOKEN
-        }
+    # [수정 2] AsyncSessionFactory()를 호출하면 즉시 세션이 생성되고, 이는 Context Manager입니다.
+    async with AsyncSessionFactory() as db:
+        try:
+            token_obj = await crud_token.get_token_by_team_and_source(
+                db=db,
+                team_id=team_id,
+                source=TokenSource.MATTERMOST
+            )
 
+            if not token_obj:
+                return {}
+
+            return {
+                "channel_id": decrypt_value(token_obj.channel_id),
+                "bot_token": Settings.MATTERMOST_BOT_TOKEN
+            }
+        except Exception as e:
+            # 에러 발생 시 롤백 (선택 사항, 읽기 전용이라 필수 아님)
+            await db.rollback()
+            raise e
 
 @tool(parse_docstring=True)
 async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
