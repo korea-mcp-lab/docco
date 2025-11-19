@@ -1973,50 +1973,106 @@ class GraphRunner:
                     )
                 except asyncio.TimeoutError:
                     # await add_progress(f"⏱️ Phase {phase_index} — Task {index}/{total_tasks} 실행 시간 초과 (30초)")
-                    error_reason = "Task 실행 시간이 30초를 초과했습니다."
                     # 시간 초과했지만 파일 변경사항이 있는지 확인
                     changes = get_file_changes()
+                    has_file_changes = False
                     if changes:
-                        # 파일 변경사항이 있으면 코드 변경은 성공한 것으로 간주
-                        status = "failed"  # 상태는 실패로 유지하되
-                        detail = "Task 실행 시간 초과"
-                        error_reason = "Task 실행 시간이 30초를 초과했습니다.\n  - 재시도: 성공 완료"
+                        # 실제로 내용이 변경된 파일이 있는지 확인
+                        for file_path, (old_content, new_content) in changes.items():
+                            if old_content != new_content:
+                                has_file_changes = True
+                                break
+                    
+                    if has_file_changes:
+                        # 파일 변경사항이 있으면 성공으로 처리 (타임아웃이어도 작업은 완료됨)
+                        status = "success"
+                        detail = "작업 완료 (실행 시간 초과했으나 파일 변경 확인됨)"
+                        error_reason = None
                     else:
+                        # 파일 변경사항이 없으면 타임아웃으로 실패 처리
                         status = "failed"
                         detail = "Task 실행 시간 초과"
+                        error_reason = "Task 실행 시간이 30초를 초과했습니다."
                     trace = None
                 else:
                     detail = self._safe_strip(output)
-                lowered = detail.lower()
-                if not detail:
-                    status = "info"
-                elif any(
-                    keyword in lowered
-                    for keyword in ["실패", "오류", "error", "불가", "문제", "중단"]
-                ):
-                    status = "failed"
-                    error_reason = detail  # 실패 이유 저장
-                else:
-                    # 파일 수정 완료 또는 작업 완료 키워드 확인
-                    completion_keywords = [
-                        "write_workspace_file",
-                        "파일을 수정했습니다",
-                        "변환 완료",
-                        "변환했습니다",
-                        "변경 완료",
-                        "변경했습니다",
-                        "이미 완료",
-                        "변경 불필요",
-                        "jquery를 사용하지 않습니다",
-                        "찾을 수 없음",
-                        "이미 변환",
-                        "완료되었습니다"
-                    ]
-                    # 작업이 완료되었거나 파일 수정이 완료된 경우 즉시 success로 처리
-                    if any(keyword in lowered for keyword in completion_keywords):
+                    
+                    # 먼저 파일 변경사항 확인 (가장 신뢰할 수 있는 지표)
+                    changes = get_file_changes()
+                    has_file_changes = False
+                    if changes:
+                        # 실제로 내용이 변경된 파일이 있는지 확인
+                        for file_path, (old_content, new_content) in changes.items():
+                            # old_content와 new_content가 다르면 실제 변경이 발생한 것
+                            if old_content != new_content:
+                                has_file_changes = True
+                                break
+                    
+                    # 파일 변경이 확인되면 무조건 성공 처리
+                    if has_file_changes:
                         status = "success"
                     else:
-                        status = "success"  # 기본적으로 success로 처리 (명시적 실패가 아니면)
+                        lowered = detail.lower()
+                        if not detail:
+                            status = "info"
+                        else:
+                            # 파일 관련 성공 키워드를 먼저 확인
+                            file_success_keywords = [
+                                "write_workspace_file",
+                                "파일을 수정했습니다",
+                                "파일 저장 완료",
+                                "파일 생성 완료",
+                                "파일 저장",
+                                "파일 생성",
+                                "파일 수정",
+                            ]
+                            if any(keyword in lowered for keyword in file_success_keywords):
+                                # 파일 관련 키워드가 있으면 성공으로 처리
+                                status = "success"
+                            else:
+                                # 일반 작업 완료 키워드 확인
+                                completion_keywords = [
+                                    "변환 완료",
+                                    "변환했습니다",
+                                    "변경 완료",
+                                    "변경했습니다",
+                                    "이미 완료",
+                                    "변경 불필요",
+                                    "jquery를 사용하지 않습니다",
+                                    "찾을 수 없음",
+                                    "이미 변환",
+                                    "완료되었습니다"
+                                ]
+                                if any(keyword in lowered for keyword in completion_keywords):
+                                    status = "success"
+                                else:
+                                    # 실패 키워드는 더 정교하게 검사 (부정형 표현 제외)
+                                    # "문제없이", "오류 없이" 같은 긍정적 표현은 실패로 판단하지 않음
+                                    failure_keywords = ["실패", "오류", "error", "불가", "문제", "중단"]
+                                    has_failure_keyword = False
+                                    for keyword in failure_keywords:
+                                        if keyword in lowered:
+                                            # 부정형 표현 체크: "문제없이", "오류 없이" 등은 제외
+                                            negated_patterns = [
+                                                f"{keyword}없이",
+                                                f"{keyword} 없이",
+                                                f"{keyword}없어",
+                                                f"{keyword} 없어",
+                                                f"{keyword}없습니다",
+                                                f"{keyword} 없습니다",
+                                                f"no {keyword}",
+                                                f"without {keyword}",
+                                            ]
+                                            # 부정형 패턴이 없으면 진짜 실패 키워드로 판단
+                                            if not any(neg_pattern in lowered for neg_pattern in negated_patterns):
+                                                has_failure_keyword = True
+                                                break
+                                    
+                                    if has_failure_keyword:
+                                        status = "failed"
+                                        error_reason = detail  # 실패 이유 저장
+                                    else:
+                                        status = "success"  # 기본적으로 success로 처리 (명시적 실패가 아니면)
             except Exception as exc:  # pylint: disable=broad-except
                 detail = f"오류로 중단되었습니다: {exc}"
                 status = "failed"
