@@ -5,7 +5,7 @@ from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import crud_token
-from app.db.session import get_db_session
+from app.db.session import get_db_session, AsyncSessionFactory
 from app.models.tokens import TokenSource
 from app.utils.encryption import decrypt_value
 
@@ -70,7 +70,7 @@ async def github_list_repos(team_id: int) -> str:
     Returns:
         str: List of repositories.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             client, _ = await get_github_context(team_id, db)
             user = client.get_user()
@@ -108,7 +108,8 @@ async def github_create_issue(
     Returns:
         str: Success message with URL.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
+
         try:
             client, default_repo = await get_github_context(team_id, db)
 
@@ -160,7 +161,7 @@ async def github_list_issues(
     Returns:
         str: List of issues.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             client, default_repo = await get_github_context(team_id, db)
 
@@ -212,7 +213,7 @@ async def github_get_issue_details(
     Returns:
         str: Detailed issue info.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             client, default_repo = await get_github_context(team_id, db)
 
@@ -264,7 +265,7 @@ async def github_get_repo_info(
     Returns:
         str: A formatted summary of the repository including name, description, star count, fork count, and language.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             client, default_repo = await get_github_context(team_id, db)
 
