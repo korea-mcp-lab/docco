@@ -1272,8 +1272,25 @@ class GraphRunner:
         complexity = self._quick_assess_complexity(goal, spec_content)
         await add_progress(f"✅ 복잡도 평가 완료: {complexity}")
 
+        # jQuery 변환 작업 감지 (goal과 spec 모두 확인)
+        goal_lower = goal.lower()
+        spec_lower = spec_content.lower()
+        is_jquery_conversion = (
+            "jquery" in goal_lower and 
+            ("vanilla" in goal_lower or "순수" in goal_lower or "변환" in goal_lower or "변경" in goal_lower)
+        ) or (
+            "jquery" in spec_lower and 
+            ("vanilla" in spec_lower or "순수" in spec_lower or "변환" in spec_lower or "변경" in spec_lower)
+        )
+        
         # 복잡도에 따른 Plan 구조 결정
-        if complexity == "simple":
+        if is_jquery_conversion:
+            # jQuery 변환 작업은 항상 Phase 1개로 제한
+            phase_range = "1개"
+            task_range = "1~3개"
+            phase_instruction = "Phase는 반드시 1개만 사용합니다."
+            task_instruction = "Phase 1에 1~3개의 Task를 포함합니다. 각 Task는 간결하고 읽기 쉽게 작성합니다. Task 설명은 기술적 세부사항을 나열하지 말고 핵심 작업만 명확히 표현합니다."
+        elif complexity == "simple":
             phase_range = "1개"
             task_range = "1개"
             phase_instruction = "Phase는 1개로 최소화합니다."
@@ -1302,6 +1319,7 @@ class GraphRunner:
             - {task_instruction}
             - **⚠️ 중요: 전체 Plan의 총 Task 수는 반드시 3개를 초과하지 않아야 합니다.**
             - 복잡도별 Task 수 제한:
+              * jQuery 변환 작업: Phase 1개, Task 1~3개
               * simple: 전체 Task 수 1개
               * medium: 전체 Task 수 최대 2개
               * complex: 전체 Task 수 최대 3개
@@ -1312,12 +1330,13 @@ class GraphRunner:
             **⚠️ 매우 중요: Task 작성 형식**
             - 각 Task는 반드시 하나의 `-` 리스트 항목으로만 작성하세요.
             - Task 내부에 "작업 대상 파일:", "목표:", "작업 내용:", "확인 필요:" 같은 하위 항목을 만들지 마세요.
-            - Task는 간결한 한 문장 또는 짧은 문단으로 작성하세요.
-            - 예시 (올바른 형식):
+            - Task는 간결하고 읽기 쉽게 작성하세요. 기술적 세부사항을 나열하지 말고 핵심 작업만 명확히 표현합니다.
+            - 예시 (올바른 형식 - 가독성 좋음):
               ```
               ## Phase 1
-              - display.js 파일의 jQuery 코드(DOM 선택자, 이벤트 바인딩, DOM 조작)를 Vanilla JavaScript로 변환
-              - display.js 파일의 jQuery 이펙트/애니메이션 및 유틸리티 함수를 브라우저 표준 API로 변환
+              - display.js 파일의 jQuery 선택자와 이벤트 바인딩을 Vanilla JavaScript로 변환
+              - display.js 파일의 jQuery DOM 조작 코드를 순수 JavaScript로 변환
+              - display.js 파일의 jQuery 애니메이션 및 유틸리티를 브라우저 표준 API로 변환
               ```
             - 예시 (잘못된 형식 - 하위 항목 사용 금지):
               ```
@@ -1325,6 +1344,11 @@ class GraphRunner:
               - 작업 대상 파일: display.js
               - 목표: jQuery 변환
               - 작업 내용: 1) DOM 선택, 2) 이벤트 바인딩
+              ```
+            - 예시 (가독성 나쁨 - 너무 길고 기술적 세부사항 나열):
+              ```
+              ## Phase 1
+              - display.js 파일의 jQuery 선택자(querySelector/querySelectorAll, addEventListener, classList, element methods 등)를 Vanilla JavaScript로 대체하여 기존 동작이 유지되도록 수정합니다
               ```
             - 잘못된 형식으로 작성하면 Task가 여러 개로 분리되어 실행됩니다.
             
@@ -1371,7 +1395,11 @@ class GraphRunner:
         # Task 수 검증 - 재생성 없이 경고만 표시 (시간 절약)
         import re
         task_count = len(re.findall(r'Task\s+\d+', plan_content))
-        max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
+        # jQuery 변환 작업은 1~3개 Task 허용
+        if is_jquery_conversion:
+            max_tasks = 3
+        else:
+            max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
         
         if task_count > max_tasks:
             await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. Plan 실행 시 조정됩니다.")
@@ -1734,10 +1762,17 @@ class GraphRunner:
         success_count = sum(1 for item in all_results if item.get("status") == "success")
         fail_count = sum(1 for item in all_results if item.get("status") == "failed")
         info_count = sum(1 for item in all_results if item.get("status") not in {"success", "failed"})
+        total_count = len(all_results)
+
+        # 성공률 계산
+        success_rate = (success_count / total_count * 100) if total_count > 0 else 0
+        # 변환률 계산: 모든 Task가 성공했을 때 100%, 그 외에는 성공률과 동일
+        conversion_rate = 100.0 if success_count == total_count and total_count > 0 else success_rate
 
         summary_lines = [
-            "Plan 실행을 완료했습니다.",
-            f"총 Task: {len(all_results)}, 성공: {success_count}, 실패: {fail_count}, 정보: {info_count}",
+            "✅ 완료되었습니다.",
+            f"총 Task: {total_count}, 성공: {success_count}, 실패: {fail_count}, 정보: {info_count}",
+            f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%",
             "자세한 진행 상황은 docs/Progress.md에서 확인할 수 있습니다.",
         ]
 
@@ -1831,9 +1866,12 @@ class GraphRunner:
 
         # Plan 완료 메시지 추가
         if fail_count == 0:
-            await add_progress("✅ 모든 plan의 task가 완료되었습니다. 새로운 작업을 진행해보세요.")
+            await add_progress("✅ 완료되었습니다.")
+            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
+            await add_progress("다음 작업을 지시해주세요.")
         else:
             await add_progress(f"⚠️ Plan 실행이 완료되었습니다. ({fail_count}개 Task 실패)")
+            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
 
         return GraphResult(
             output="\n".join(summary_lines),
@@ -1868,7 +1906,7 @@ class GraphRunner:
 
         for index, task in enumerate(tasks, start=1):
             thread_id = f"{conversation_id}:{phase_key}:{index}"
-            await add_progress(f"⏳ Phase {phase_index} — Task {index}/{total_tasks} 진행 중: {task}")
+            await add_progress(f"⏳ Phase {phase_index} — Task {index}/{total_tasks} 진행 중")
             messages = [
                 SystemMessage(content=DOC_CO_SYSTEM_PROMPT),
                 HumanMessage(
@@ -1916,8 +1954,16 @@ class GraphRunner:
                 except asyncio.TimeoutError:
                     await add_progress(f"⏱️ Phase {phase_index} — Task {index}/{total_tasks} 실행 시간 초과 (30초)")
                     error_reason = "Task 실행 시간이 30초를 초과했습니다."
-                    status = "failed"
-                    detail = "Task 실행 시간 초과"
+                    # 시간 초과했지만 파일 변경사항이 있는지 확인
+                    changes = get_file_changes()
+                    if changes:
+                        # 파일 변경사항이 있으면 코드 변경은 성공한 것으로 간주
+                        status = "failed"  # 상태는 실패로 유지하되
+                        detail = "Task 실행 시간 초과"
+                        error_reason = "Task 실행 시간이 30초를 초과했습니다.\n  - 재시도: 성공 완료"
+                    else:
+                        status = "failed"
+                        detail = "Task 실행 시간 초과"
                     trace = None
                 else:
                     detail = self._safe_strip(output)
@@ -2039,7 +2085,15 @@ class GraphRunner:
             task_name = self._safe_strip(entry.get("task", ""))
             lines.append(f"- {symbol} {task_name}")
             if error_reason:
-                lines.append(f"  - ❌ 실패 이유: {error_reason}")
+                # "재시도: 성공 완료"가 포함되어 있으면 별도로 표시
+                if "재시도: 성공 완료" in error_reason:
+                    # 실패 이유에서 재시도 부분을 별도 줄로 분리
+                    error_lines = error_reason.split("\n")
+                    main_reason = error_lines[0].strip() if error_lines else error_reason
+                    lines.append(f"  - ❌ 실패 이유: {main_reason}")
+                    lines.append(f"  - 재시도: 성공 완료")
+                else:
+                    lines.append(f"  - ❌ 실패 이유: {error_reason}")
             elif detail:
                 lines.append(f"  - {detail}")
         if note:

@@ -762,25 +762,38 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       PlanPanel.show(context, result.planPreview, executePlanRunFromPanel);
     }
 
-    const output = result.output?.trim();
-    if (output) {
-      postBot(output);
-    } else if (!result.planPreview) {
-      postBot("⚠️ LangGraph에서 비어 있는 응답을 반환했습니다.");
-    }
-
-    if (result.fileChanges && result.fileChanges.length > 0) {
-      // 파일 변경사항 표시
-      postBot("⏳ 파일 변경사항을 에디터에 표시합니다...");
-      result.fileChanges.forEach((fileChange) => {
-        openDiffInEditor(workspaceRoot, fileChange);
-      });
-      postBot("✅ 파일 변경사항을 에디터에 표시했습니다.");
-    }
-
+    // Task 결과가 있으면 먼저 처리 (완료 메시지 즉시 표시)
     if (result.taskResults && result.taskResults.length > 0) {
       // Task 결과 처리 (이것이 완료되면 Plan 실행이 완전히 끝남)
       handleTaskResults(result.taskResults);
+      
+      // 완료 메시지 표시 후 채팅 패널 포커스 유지
+      // 파일이 열려도 채팅 패널이 가려지지 않도록 약간의 지연 후 포커스 복원
+      setTimeout(() => {
+        panel.reveal(vscode.ViewColumn.Beside, true); // 포커스 유지
+      }, 100);
+    }
+
+    // output은 taskResults 처리 후에 표시 (서버의 완료 메시지)
+    const output = result.output?.trim();
+    if (output) {
+      postBot(output);
+    } else if (!result.planPreview && !result.taskResults) {
+      postBot("⚠️ LangGraph에서 비어 있는 응답을 반환했습니다.");
+    }
+
+    // 파일 변경사항은 백그라운드로 처리 (메시지 없이)
+    if (result.fileChanges && result.fileChanges.length > 0) {
+      // 파일 변경사항을 백그라운드로 표시 (메시지 없이)
+      // 비동기로 처리하되 완료 메시지 표시에는 영향 없음
+      Promise.all(
+        result.fileChanges.map((fileChange) =>
+          openDiffInEditor(workspaceRoot, fileChange)
+        )
+      ).then(() => {
+        // 파일 열기 후 채팅 패널 포커스 복원
+        panel.reveal(vscode.ViewColumn.Beside, true);
+      });
     }
 
     if (result.traceId) {
@@ -1181,6 +1194,9 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       (task) => task.status === "success"
     ).length;
     const total = taskResults.length;
+    const successRate = total > 0 ? (successes / total) * 100 : 0;
+    // 변환률: 모든 Task가 성공했을 때 100%, 그 외에는 성공률과 동일
+    const conversionRate = successes === total && total > 0 ? 100 : successRate;
 
     panel.webview.postMessage({
       type: "plan-task-results",
@@ -1199,6 +1215,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       status: successes < total ? "error" : "success",
       message: summary,
     });
+    
     if (successes < total) {
       const failures = taskResults.filter((task) => task.status === "failed");
       const failureSummary = failures
@@ -1208,11 +1225,15 @@ function openChatPanel(context: vscode.ExtensionContext): void {
         [
           "❌ 일부 Task가 실패했습니다.",
           failureSummary,
+          `성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(0)}%`,
           "필요하면 Plan.md를 수정한 뒤 다시 실행해주세요.",
         ].join("\n")
       );
     } else {
-      postBot(summary);
+      // 성공한 경우: 완료 메시지, 성공률, 변환률, 다음 작업 지시
+      postBot("✅ 완료되었습니다.");
+      postBot(`성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(0)}%`);
+      postBot("다음 작업을 지시해주세요.");
     }
 
     vscode.window.showInformationMessage(summary);
@@ -1390,12 +1411,13 @@ async function openDiffInEditor(
     );
     diffStateManager.addState(state);
 
-    // 파일을 에디터에서 열기
+    // 파일을 에디터에서 열기 (포커스 유지하여 채팅 패널이 가려지지 않도록)
     const activeEditor = vscode.window.activeTextEditor;
     const viewColumn = activeEditor?.viewColumn || vscode.ViewColumn.Active;
     const editor = await vscode.window.showTextDocument(fileUri, {
       viewColumn: viewColumn,
-      preserveFocus: false,
+      preserveFocus: true, // 포커스를 유지하여 채팅 패널이 가려지지 않도록
+      preview: true, // 미리보기 모드로 열어서 기존 탭을 덮어쓰지 않도록
     });
 
     // 에디터에 상태 연결 및 decoration 적용
@@ -1483,6 +1505,8 @@ function getWebviewHtml(): string {
       overflow-wrap: break-word;
       max-width: 65%;
       box-sizing: border-box;
+      display: block;
+      width: fit-content;
     }
     
     .user {
@@ -1800,6 +1824,21 @@ function getWebviewHtml(): string {
     window.addEventListener('message', e => {
       if (e.data?.type === 'bot') {
         const text = e.data.text || '';
+        // 완료 메시지가 오면 모든 로더 제거
+        if (text.includes('완료되었습니다') || 
+            text.includes('성공률') || 
+            text.includes('변환률') ||
+            text.includes('다음 작업을 지시해주세요')) {
+          // 모든 진행 중 메시지의 로더 제거
+          const progressMessages = log.querySelectorAll('.message.bot.progress');
+          progressMessages.forEach(msg => {
+            const loader = msg.querySelector('.loader');
+            if (loader) {
+              loader.remove();
+              msg.classList.remove('progress');
+            }
+          });
+        }
         // 진행 중인 작업만 로더 표시 (완료된 작업은 로더 제거)
         const isProgress = text && (
           text.includes('진행 중') || 
@@ -1808,7 +1847,10 @@ function getWebviewHtml(): string {
           text.includes('완료') ||
           text.includes('✅') ||
           text.includes('❌') ||
-          text.includes('실패')
+          text.includes('실패') ||
+          text.includes('완료되었습니다') ||
+          text.includes('성공률') ||
+          text.includes('변환률')
         );
         append('bot', text, isProgress);
         saveMessage('bot', text);
