@@ -63,6 +63,9 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
             Success Response Example: "💬 Mattermost 채널 메시지 (전체: 15개, 표시: 15개): • [UserA]: Hello team! ..."
             Error Handling: Returns specific error messages starting with ❌ if configuration is missing, channel is empty, or API errors occur.
         """
+    logger.info(
+        f"========== mattermost_read_channel 호출 (Team: {team_id}, Limit: {limit}) ==========")
+
     try:
         # 1. 설정 로드
         config = await load_mattermost_channel(team_id)
@@ -70,12 +73,13 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
         token = config.get("bot_token")
 
         if not channel_id:
+            logger.warning(f"Team {team_id}에 대한 Channel ID가 없습니다.")
             return "❌ Mattermost 채널 ID가 DB에 없습니다."
 
+        # 2. API 호출
         headers = {"Authorization": f"Bearer {token}",
                    "Content-Type": "application/json"}
 
-        # 2. API 호출 (비동기 클라이언트 사용 필수)
         async with httpx.AsyncClient(base_url=settings.MATTERMOST_API_URL,
                                      headers=headers, timeout=30.0) as client:
             # 게시글 목록 조회
@@ -87,28 +91,19 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
             post_order = data.get("order", [])
 
             if not post_order:
+                logger.info("📭 가져온 메시지가 없습니다 (post_order empty).")
                 return f"📭 Mattermost 채널에 메시지가 없습니다."
 
+            logger.info(f"📥 Raw Posts Count: {len(post_order)}")
+
             # 3. 메시지 파싱 및 사용자명 해석
-            # 시간순 정렬 (API는 최신순으로 줌 -> reverse하여 과거->최신 순으로 처리)
-            # 단, '최신 대화'를 요약할 때는 최신순이 필요할 수도 있으나, 보통 대화 흐름은 시간순이 자연스러움.
             all_posts_ids = [pid for pid in post_order if pid in post_map]
             all_posts_ids.reverse()  # 과거 -> 현재 순
 
             messages = []
             user_cache = {}
-            post_count = 0
-
-            # 최신 글 중에서 limit 개수만큼만 가져오기 위해 뒤에서부터 자르거나,
-            # 혹은 전체를 순회하며 count 체크 (여기서는 순회하며 체크 방식 유지)
-
-            # 만약 '최근 N개'를 원한다면 list slicing을 먼저 하는게 성능상 유리함
-            # 하지만 시스템 메시지 필터링이 있어서 순회해야 함.
 
             for pid in all_posts_ids:
-                if post_count >= limit:
-                    pass
-
                 post = post_map[pid]
 
                 if post.get('type', '').startswith('system_'):
@@ -123,7 +118,6 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
                 # 사용자명 캐싱 및 조회
                 if user_id not in user_cache:
                     try:
-                        # N+1 문제 방지 위해 캐시 확인
                         user_resp = await client.get(f"/users/{user_id}")
                         if user_resp.status_code == 200:
                             user_cache[user_id] = user_resp.json().get(
@@ -140,12 +134,16 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
                 messages.append(f"• [{author}]: {display_message}")
 
             # 4. 결과 제한 및 반환
-            # messages 리스트에는 과거 -> 현재 순으로 들어있음.
-            # limit이 50개인데 메시지가 100개라면, 가장 최근 50개를 보여주는 것이 일반적.
             if len(messages) > limit:
                 messages = messages[-limit:]
 
             post_count = len(messages)
+
+            # [로그 추가] 최종 파싱된 대화 내용 출력
+            logger.info(f"💬 [Mattermost Chat Log - Last {post_count} msgs]")
+            for msg in messages:
+                logger.info(msg)  # 여기에 실제 대화 내용이 찍힙니다.
+            logger.info("============================================")
 
             if not messages:
                 return f"📭 Mattermost 채널에 일반 메시지가 없습니다."
@@ -154,10 +152,12 @@ async def mattermost_read_channel(team_id: int, limit: int = 20) -> str:
                 messages)
 
     except httpx.HTTPStatusError as e:
-        return f"❌ 채널 메시지 조회 실패: {e.response.status_code} - {e.response.text}"
+        error_msg = f"❌ 채널 메시지 조회 실패: {e.response.status_code} - {e.response.text}"
+        logger.error(error_msg)
+        return error_msg
     except Exception as e:
+        logger.error(f"❌ Mattermost 채널 읽기 실패: {str(e)}", exc_info=True)
         return f"❌ Mattermost 채널 읽기 실패: {str(e)}"
-
 
 @tool(parse_docstring=True)
 async def mattermost_send_message(team_id: int, message: str) -> str:
