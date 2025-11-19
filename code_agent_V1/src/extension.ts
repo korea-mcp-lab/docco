@@ -691,7 +691,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
 
     let succeeded = false;
     try {
-      postBot("▶️ Plan 실행을 시작합니다...");
+      // postBot("▶️ Plan 실행을 시작합니다...");
 
       await vscode.workspace.fs.createDirectory(docsDir);
       const contents = payload.markdown.endsWith("\n")
@@ -701,7 +701,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
         planUri,
         Buffer.from(contents, "utf8")
       );
-      postBot("💾 최신 Plan.md를 저장했습니다.");
+      // postBot("💾 최신 Plan.md를 저장했습니다.");
 
       await runner(`/plan-run ${token}`, { skipIntent: true });
       succeeded = true;
@@ -766,7 +766,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
     if (result.taskResults && result.taskResults.length > 0) {
       // Task 결과 처리 (이것이 완료되면 Plan 실행이 완전히 끝남)
       handleTaskResults(result.taskResults);
-      
+
       // 완료 메시지 표시 후 채팅 패널 포커스 유지
       // 파일이 열려도 채팅 패널이 가려지지 않도록 약간의 지연 후 포커스 복원
       setTimeout(() => {
@@ -775,7 +775,6 @@ function openChatPanel(context: vscode.ExtensionContext): void {
     }
 
     // output은 taskResults 처리 후에 표시 (서버의 완료 메시지)
-    // output이 있으면 항상 표시 (taskResults와 관계없이)
     const output = result.output?.trim();
     if (output) {
       postBot(output);
@@ -1169,9 +1168,9 @@ function openChatPanel(context: vscode.ExtensionContext): void {
             }
           );
 
-          // 최종 결과 처리
-          // progressLog는 스트리밍으로 표시되었지만, 완료 메시지가 포함되어 있을 수 있으므로 포함
-          handleServerResult(result);
+          // 최종 결과 처리 (progressLog는 이미 스트리밍으로 표시되었으므로 제외)
+          const { progressLog, ...resultWithoutProgress } = result;
+          handleServerResult(resultWithoutProgress);
 
           // 서버에서 fileChanges를 반환하지 않은 경우, 클라이언트에서 파일 변경 감지
           if (!result.fileChanges || result.fileChanges.length === 0) {
@@ -1216,7 +1215,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       status: successes < total ? "error" : "success",
       message: summary,
     });
-    
+
     if (successes < total) {
       const failures = taskResults.filter((task) => task.status === "failed");
       const failureSummary = failures
@@ -1226,14 +1225,20 @@ function openChatPanel(context: vscode.ExtensionContext): void {
         [
           "❌ 일부 Task가 실패했습니다.",
           failureSummary,
-          `성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(0)}%`,
+          `성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(
+            0
+          )}%`,
           "필요하면 Plan.md를 수정한 뒤 다시 실행해주세요.",
         ].join("\n")
       );
     } else {
       // 성공한 경우: 완료 메시지, 성공률, 변환률, 다음 작업 지시
       postBot("✅ 완료되었습니다.");
-      postBot(`성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(0)}%`);
+      postBot(
+        `성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(
+          0
+        )}%`
+      );
       postBot("다음 작업을 지시해주세요.");
     }
 
@@ -1258,7 +1263,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       if (userText === "/clear") {
         await session.reset();
         panel.webview.postMessage({ type: "clear" });
-        postBot("✅ 대화 기록을 모두 삭제했습니다.");
+        // postBot("✅ 대화 기록을 모두 삭제했습니다.");
         return;
       }
 
@@ -1785,12 +1790,18 @@ function getWebviewHtml(): string {
             log.scrollTop = log.scrollHeight;
             return;
           }
-          // 그 외의 키워드 기반 완료 메시지는 표시하지 않음 (진행 중 메시지가 삭제되면 자동으로 사라짐)
+          // 그 외의 일반 메시지는 항상 표시 (진행 중 메시지와 관계없이)
           // 진행 중 메시지가 있으면 삭제
           const progressMsg = findProgressMessage(phaseTaskInfo.key);
           if (progressMsg) {
             progressMsg.remove();
           }
+          // 일반 메시지 표시 (명령어 응답이나 특정 메시지가 아닌 경우에도 표시)
+          const div = document.createElement('div');
+          div.className = 'message ' + role;
+          div.textContent = text;
+          log.appendChild(div);
+          log.scrollTop = log.scrollHeight;
           return;
         }
         

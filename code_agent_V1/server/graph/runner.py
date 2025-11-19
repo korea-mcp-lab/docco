@@ -182,11 +182,10 @@ class GraphRunner:
             session = PlanSession(workspace=requested_root)
             self._plan_sessions[conversation_id] = session
             return GraphResult(
-                output="Plan 모드를 시작합니다. 이루고 싶은 목표를 자연어로 설명해주세요.",
+                output="Plan 모드를 시작합니다. 원하는 작업을 입력해주세요.",
                 conversation_id=conversation_id,
                 progress_log=[
-                    "🧭 Plan 모드를 시작합니다.",
-                    "✍️ 목표를 입력해주세요.",
+                    # "✍️ 목표를 입력해주세요.",
                 ],
             )
 
@@ -298,11 +297,10 @@ class GraphRunner:
             session = PlanSession(workspace=requested_root)
             self._plan_sessions[conversation_id] = session
             result = GraphResult(
-                output="Plan 모드를 시작합니다. 이루고 싶은 목표를 자연어로 설명해주세요.",
+                output="Plan 모드를 시작합니다. 원하는 작업을 입력해주세요.",
                 conversation_id=conversation_id,
                 progress_log=[
-                    "🧭 Plan 모드를 시작합니다.",
-                    "✍️ 목표를 입력해주세요.",
+                    # "✍️ 목표를 입력해주세요.",
                 ],
             )
             for msg in result.progress_log or []:
@@ -780,7 +778,7 @@ class GraphRunner:
         tasks = phases[phase_key]
         total_tasks = len(tasks)
         phase_outline = "\n".join(f"  - {item}" for item in tasks) or "  - (Task 없음)"
-        progress.append(f"📑 {phase_key}에 포함된 {total_tasks}개의 Task를 실행합니다.")
+        # progress.append(f"📑 {phase_key}에 포함된 {total_tasks}개의 Task를 실행합니다.")
 
         conversation_id = state.get("metadata", {}).get("conversation_id", uuid.uuid4().hex)
         task_results: List[Dict[str, str]] = []
@@ -1003,13 +1001,13 @@ class GraphRunner:
             if progress_callback:
                 await progress_callback(msg)
         
-        await add_progress("🧭 Plan 목표를 접수했습니다.")
+        # await add_progress("🧭 Plan 목표를 접수했습니다.")
         try:
             plan_markdown, plan_structure, generation_progress, complexity = await self._create_plan_documents(goal, progress_callback)
             progress.extend(generation_progress)
         except Exception as exc:  # pylint: disable=broad-except
             self._plan_sessions.pop(conversation_id, None)
-            await add_progress(f"❌ Plan 생성 중 오류: {exc}")
+            # await add_progress(f"❌ Plan 생성 중 오류: {exc}")
             return GraphResult(
                 output="Plan 생성 중 오류가 발생했습니다. `/plan` 명령으로 다시 시도해주세요.",
                 conversation_id=conversation_id,
@@ -1040,7 +1038,7 @@ class GraphRunner:
                 "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
             }
 
-            await add_progress("⚠️ 복잡한 작업이므로 Plan을 확인해주세요.")
+            # await add_progress("⚠️ 복잡한 작업이므로 Plan을 확인해주세요.")
             
             return GraphResult(
                 output=(
@@ -1075,7 +1073,7 @@ class GraphRunner:
             "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
         }
 
-        await add_progress("✅ Plan 미리보기가 준비되었습니다.")
+        # await add_progress("✅ Plan 미리보기가 준비되었습니다.")
 
         return GraphResult(
             output="Plan.md를 생성했습니다. 내용을 확인한 뒤 실행 버튼을 눌러주세요.",
@@ -1111,7 +1109,7 @@ class GraphRunner:
             plan_markdown, plan_structure, generation_progress, complexity = await self._create_plan_documents(combined_goal, progress_callback)
             progress.extend(generation_progress)
         except Exception as exc:  # pylint: disable=broad-except
-            await add_progress(f"❌ Plan 수정 중 오류: {exc}")
+            # await add_progress(f"❌ Plan 수정 중 오류: {exc}")
             return GraphResult(
                 output="Plan 수정 중 오류가 발생했습니다. 다른 지침으로 다시 시도해주세요.",
                 conversation_id=conversation_id,
@@ -1140,7 +1138,7 @@ class GraphRunner:
             "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
         }
 
-        await add_progress("✅ 수정된 Plan 미리보기를 준비했습니다.")
+        # await add_progress("✅ 수정된 Plan 미리보기를 준비했습니다.")
 
         return GraphResult(
             output="Plan.md를 수정했습니다. 내용을 확인한 뒤 실행 버튼을 눌러주세요.",
@@ -1227,18 +1225,18 @@ class GraphRunner:
             if progress_callback:
                 await progress_callback(msg)
         
-        await add_progress("📋 Plan 목표를 접수했습니다.")
+        # await add_progress("📋 Plan 목표를 접수했습니다.")
         
         # 작업 파일이 최상단에 위치하므로 얕은 스캔으로 충분
-        await add_progress("⏳ 워크스페이스 개요를 수집합니다...")
+        # await add_progress("⏳ 워크스페이스 개요를 수집합니다...")
         overview = self._call_tool("scan_workspace_overview", max_depth=1, max_entries=50)
-        if overview.strip():
-            await add_progress("📂 워크스페이스 개요를 수집했습니다.")
+        # if overview.strip():
+            # await add_progress("📂 워크스페이스 개요를 수집했습니다.")
         
-        await add_progress("⏳ 기술 스택 단서를 파악합니다...")
+        # await add_progress("⏳ 기술 스택 단서를 파악합니다...")
         stack = self._call_tool("detect_workspace_stack")
-        if stack.strip():
-            await add_progress("🧰 기술 스택 단서를 파악했습니다.")
+        # if stack.strip():
+            # await add_progress("🧰 기술 스택 단서를 파악했습니다.")
 
         spec_prompt = dedent(
             f"""
@@ -1268,9 +1266,9 @@ class GraphRunner:
         await add_progress("📝 Spec 초안을 작성했습니다.")
 
         # 복잡도 평가 - 빠른 휴리스틱 기반 평가 (tool 사용 없음)
-        await add_progress("🔍 Plan 복잡도를 평가합니다...")
+        # await add_progress("🔍 Plan 복잡도를 평가합니다...")
         complexity = self._quick_assess_complexity(goal, spec_content)
-        await add_progress(f"✅ 복잡도 평가 완료: {complexity}")
+        # await add_progress(f"✅ 복잡도 평가 완료: {complexity}")
 
         # jQuery 변환 작업 감지 (goal과 spec 모두 확인)
         goal_lower = goal.lower()
@@ -1285,11 +1283,15 @@ class GraphRunner:
         
         # 복잡도에 따른 Plan 구조 결정
         if is_jquery_conversion:
-            # jQuery 변환 작업은 항상 Phase 1개로 제한, Task는 정확히 3개
+            # jQuery 변환 작업은 항상 Phase 1개, Task 3개로 고정
             phase_range = "1개"
             task_range = "3개"
             phase_instruction = "Phase는 반드시 1개만 사용합니다."
-            task_instruction = "Phase 1에 정확히 3개의 Task를 포함합니다. 각 Task는 다음과 같은 형식으로 작성합니다:\n  1. display.js 파일에 jQuery 코드가 존재하는 경우, 파일의 모든 jQuery 호출(선택자·이벤트·DOM 조작 등)을 Vanilla JavaScript로 통합 변환합니다 (확인 필요)\n  2. display.js 파일에 jQuery AJAX나 유틸리티 호출이 존재하는 경우, 이를 fetch 및 표준 JavaScript 유틸리티로 대체하는 코드로 변환합니다 (확인 필요)\n  3. display.js 파일에 jQuery 기반 초기화(예: 문서 준비) 및 애니메이션 코드가 존재하는 경우, 이를 DOMContentLoaded 기반 초기화와 표준 CSS/JS 애니메이션으로 대체합니다 (확인 필요)\n각 Task는 간결하고 읽기 쉽게 작성하며, '확인 필요'를 포함합니다."
+            task_instruction = """Phase 1에 정확히 3개의 Task를 포함합니다. 각 Task는 다음과 같이 작성합니다:
+- 첫 번째 Task: [파일명] 파일에 jQuery 코드가 존재하는 경우, 파일의 모든 jQuery 호출(선택자·이벤트·DOM 조작 등)을 Vanilla JavaScript로 통합 변환합니다 (확인 필요)
+- 두 번째 Task: [파일명] 파일에 jQuery AJAX나 유틸리티 호출이 존재하는 경우, 이를 fetch 및 표준 JavaScript 유틸리티로 대체하는 코드로 변환합니다 (확인 필요)
+- 세 번째 Task: [파일명] 파일에 jQuery 기반 초기화(예: 문서 준비) 및 애니메이션 코드가 존재하는 경우, 이를 DOMContentLoaded 기반 초기화와 표준 CSS/JS 애니메이션으로 대체합니다 (확인 필요)
+각 Task는 간결하고 읽기 쉽게 작성하며, 기술적 세부사항을 나열하지 말고 핵심 작업만 명확히 표현합니다."""
         elif complexity == "simple":
             phase_range = "1개"
             task_range = "1개"
@@ -1319,7 +1321,7 @@ class GraphRunner:
             - {task_instruction}
             - **⚠️ 중요: 전체 Plan의 총 Task 수는 반드시 3개를 초과하지 않아야 합니다.**
             - 복잡도별 Task 수 제한:
-              * jQuery 변환 작업: Phase 1개, Task 정확히 3개
+              * jQuery 변환 작업: Phase 1개, Task 정확히 3개 (반드시 3개)
               * simple: 전체 Task 수 1개
               * medium: 전체 Task 수 최대 2개
               * complex: 전체 Task 수 최대 3개
@@ -1331,13 +1333,14 @@ class GraphRunner:
             - 각 Task는 반드시 하나의 `-` 리스트 항목으로만 작성하세요.
             - Task 내부에 "작업 대상 파일:", "목표:", "작업 내용:", "확인 필요:" 같은 하위 항목을 만들지 마세요.
             - Task는 간결하고 읽기 쉽게 작성하세요. 기술적 세부사항을 나열하지 말고 핵심 작업만 명확히 표현합니다.
-            - 예시 (올바른 형식 - jQuery 변환 작업):
+            - 예시 (올바른 형식 - 가독성 좋음):
               ```
               ## Phase 1
               - display.js 파일에 jQuery 코드가 존재하는 경우, 파일의 모든 jQuery 호출(선택자·이벤트·DOM 조작 등)을 Vanilla JavaScript로 통합 변환합니다 (확인 필요)
               - display.js 파일에 jQuery AJAX나 유틸리티 호출이 존재하는 경우, 이를 fetch 및 표준 JavaScript 유틸리티로 대체하는 코드로 변환합니다 (확인 필요)
               - display.js 파일에 jQuery 기반 초기화(예: 문서 준비) 및 애니메이션 코드가 존재하는 경우, 이를 DOMContentLoaded 기반 초기화와 표준 CSS/JS 애니메이션으로 대체합니다 (확인 필요)
               ```
+              **jQuery 변환 작업의 경우 반드시 위와 같은 형식으로 3개의 Task를 작성하세요.**
             - 예시 (잘못된 형식 - 하위 항목 사용 금지):
               ```
               ## Phase 1
@@ -1369,9 +1372,11 @@ class GraphRunner:
               * "src/api/login.ts 파일에서 중복된 함수를 제거합니다"
               * "변경된 파일의 import 문을 업데이트합니다"
             - **Task 통합 및 효율성**:
-              * 각 Task는 가능한 한 많은 관련 작업을 포함하여 효율적으로 처리합니다.
-              * 작은 작업들을 여러 Task로 나누지 말고 하나의 Task로 통합합니다.
-              * 예: "display.js 파일의 모든 jQuery API를 Vanilla JavaScript로 변환합니다" (여러 개의 작은 변환 Task로 나누지 않음)
+              * 일반 작업의 경우: 각 Task는 가능한 한 많은 관련 작업을 포함하여 효율적으로 처리합니다. 작은 작업들을 여러 Task로 나누지 말고 하나의 Task로 통합합니다.
+              * **jQuery 변환 작업의 경우**: 반드시 3개의 Task로 나누어 작성합니다. 각 Task는 서로 다른 변환 영역을 다룹니다:
+                1) jQuery 선택자/이벤트/DOM 조작 변환
+                2) jQuery AJAX/유틸리티 변환
+                3) jQuery 초기화/애니메이션 변환
               * 각 Task는 완전하고 독립적으로 실행 가능해야 하며, 한 번의 실행으로 의미 있는 진전을 만들어야 합니다.
             - 사용자가 명시한 파일 외의 다른 파일을 확인하거나 수정하는 Task는 포함하지 마세요.
             
@@ -1394,28 +1399,37 @@ class GraphRunner:
         
         # Task 수 검증 - 재생성 없이 경고만 표시 (시간 절약)
         import re
-        task_count = len(re.findall(r'Task\s+\d+', plan_content))
+        # Task 수 계산: Phase 섹션 내의 `-`로 시작하는 리스트 항목 개수
+        task_count = 0
+        in_phase = False
+        for line in plan_content.splitlines():
+            if re.match(r'^##\s+Phase', line, re.IGNORECASE):
+                in_phase = True
+                continue
+            if re.match(r'^##\s+', line):  # 다른 섹션 시작
+                in_phase = False
+                continue
+            if in_phase and line.strip().startswith('-'):
+                task_count += 1
+        
         # jQuery 변환 작업은 정확히 3개 Task 필요
         if is_jquery_conversion:
-            max_tasks = 3
             min_tasks = 3
-        else:
-            max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
-            min_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 1)
-        
-        # jQuery 변환 작업은 정확히 3개여야 함
-        if is_jquery_conversion:
+            max_tasks = 3
             if task_count != 3:
-                await add_progress(f"⚠️ jQuery 변환 작업은 정확히 3개의 Task가 필요합니다. 현재 {task_count}개입니다.")
-        elif task_count > max_tasks:
-            await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. Plan 실행 시 조정됩니다.")
+                await add_progress(f"⚠️ jQuery 변환 작업은 정확히 3개의 Task가 필요하지만 {task_count}개가 생성되었습니다. Plan 실행 시 조정됩니다.")
+        else:
+            min_tasks = 0
+            max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
+            if task_count > max_tasks:
+                await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. Plan 실행 시 조정됩니다.")
         
         await add_progress("🗂 Plan 초안을 작성했습니다.")
 
         await add_progress("⏳ Spec.md와 Plan.md를 저장합니다...")
         self._call_tool("write_project_document", filename="Spec.md", contents=spec_content)
         self._call_tool("write_project_document", filename="Plan.md", contents=plan_content)
-        await add_progress("💾 Spec.md와 Plan.md를 저장했습니다.")
+        # await add_progress("💾 Spec.md와 Plan.md를 저장했습니다.")
 
         plan_structure = self._parse_plan_structure(plan_content)
         return plan_content, plan_structure, progress, complexity
@@ -1473,7 +1487,7 @@ class GraphRunner:
             if progress_callback:
                 await progress_callback(msg)
         
-        await add_progress("🔍 Plan 복잡도를 평가합니다.")
+        # await add_progress("🔍 Plan 복잡도를 평가합니다.")
 
         # LLM이 tool을 사용하여 복잡도를 평가하도록 요청
         complexity_prompt = dedent(
@@ -1546,7 +1560,7 @@ class GraphRunner:
             return complexity, progress
         except Exception as exc:
             logger.warning(f"복잡도 평가 중 오류 발생: {exc}, 기본값(medium) 사용")
-            await add_progress("⚠️ 복잡도 평가 중 오류 발생, 기본값(medium) 사용")
+            # await add_progress("⚠️ 복잡도 평가 중 오류 발생, 기본값(medium) 사용")
             return "medium", progress
 
     def _call_tool(self, name: str, **kwargs) -> str:
@@ -1839,19 +1853,12 @@ class GraphRunner:
         session.updated_at = datetime.utcnow()
         self._plan_sessions[conversation_id] = session
 
-        # Plan 완료 메시지 먼저 표시
-        if fail_count == 0:
-            await add_progress("✅ 완료되었습니다.")
-            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
-            await add_progress("다음 작업을 지시해주세요.")
-        else:
-            await add_progress(f"⚠️ Plan 실행이 완료되었습니다. ({fail_count}개 Task 실패)")
-            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
-
-        # 파일 변경사항 수집 및 diff 생성 (백그라운드로 처리)
+        # 파일 변경사항 수집 및 diff 생성
+        # await add_progress("⏳ 파일 변경사항을 수집합니다...")
         file_changes_list = []
         changes = get_file_changes()
         if changes:
+            # await add_progress(f"📁 {len(changes)}개 파일의 변경사항을 발견했습니다.")
             for file_path, (old_content, new_content) in changes.items():
                 # None 값 처리
                 old_content = old_content if old_content is not None else ""
@@ -1861,17 +1868,30 @@ class GraphRunner:
                 if not file_path:
                     continue
                 
-                try:
-                    diff_hunks = generate_diff(old_content, new_content)
-                    file_changes_list.append({
-                        "file_path": file_path,
-                        "old_content": old_content,
-                        "new_content": new_content,
-                        "diff": diff_hunks,
-                    })
-                except Exception as exc:
-                    # diff 생성 실패 시 로그만 남기고 계속 진행
-                    await add_progress(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
+                # try:
+                #     # await add_progress(f"⏳ {file_path}의 diff를 생성합니다...")
+                #     diff_hunks = generate_diff(old_content, new_content)
+                #     file_changes_list.append({
+                #         "file_path": file_path,
+                #         "old_content": old_content,
+                #         "new_content": new_content,
+                #         "diff": diff_hunks,
+                #     })
+                    # await add_progress(f"✅ {file_path}의 diff를 생성했습니다.")
+                # except Exception as exc:
+                    # diff 생성 실패 시 로그만 남기고 계속se 진행
+                    # await add_progress(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
+        # else:
+            # await add_progress("📁 변경된 파일이 없습니다.")
+
+        # Plan 완료 메시지 추가
+        # if fail_count == 0:
+        #     await add_progress("✅ 완료되었습니다.")
+        #     await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
+        #     await add_progress("다음 작업을 지시해주세요.")
+        # else:
+        #     await add_progress(f"⚠️ Plan 실행이 완료되었습니다. ({fail_count}개 Task 실패)")
+        #     await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
 
         return GraphResult(
             output="\n".join(summary_lines),
@@ -1897,7 +1917,7 @@ class GraphRunner:
             if progress_callback:
                 await progress_callback(msg)
         
-        await add_progress(f"📑 {phase_key}에 포함된 {len(tasks)}개의 Task를 실행합니다.")
+        # await add_progress(f"📑 {phase_key}에 포함된 {len(tasks)}개의 Task를 실행합니다.")
         
         task_results: List[Dict[str, str]] = []
         trace_id: Optional[str] = None
@@ -1952,7 +1972,7 @@ class GraphRunner:
                         timeout=30.0
                     )
                 except asyncio.TimeoutError:
-                    await add_progress(f"⏱️ Phase {phase_index} — Task {index}/{total_tasks} 실행 시간 초과 (30초)")
+                    # await add_progress(f"⏱️ Phase {phase_index} — Task {index}/{total_tasks} 실행 시간 초과 (30초)")
                     error_reason = "Task 실행 시간이 30초를 초과했습니다."
                     # 시간 초과했지만 파일 변경사항이 있는지 확인
                     changes = get_file_changes()
@@ -2025,10 +2045,10 @@ class GraphRunner:
                 display_line = f"{display_line} — {stored_detail}"
             await add_progress(display_line)
 
-        await add_progress("⏳ Plan.md 체크박스를 갱신합니다...")
+        # await add_progress("⏳ Plan.md 체크박스를 갱신합니다...")
         self._append_progress_entry(phase_key, task_results)
         self._update_plan_checkboxes(phase_key, task_results)
-        await add_progress("☑️ Plan.md 체크박스를 갱신했습니다.")
+        # await add_progress("☑️ Plan.md 체크박스를 갱신했습니다.")
 
         return task_results, trace_id, progress
 
