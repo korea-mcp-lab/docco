@@ -38,7 +38,7 @@ async def load_discord_webhook(team_id: int) -> dict:
             # 필요시 로깅 추가
             raise e
 
-@tool(parse_docstring=True)
+@tool
 async def discord_send_message(message: str, config: RunnableConfig) -> str:
     """
         Sends a text message to a specific team's Discord channel using a Webhook.
@@ -47,7 +47,6 @@ async def discord_send_message(message: str, config: RunnableConfig) -> str:
         and sends the provided `message` payload to that URL.
 
         Args:
-            team_id (int): The unique identifier of the team in the database. Used to look up the Webhook URL configuration. (Example: 15)
             message (str): The text content to be sent to the Discord channel. Discord supports Markdown formatting (e.g., **bold**, `code`, > quote). Keep the message concise if possible. (Example: "Hello! The deployment has finished successfully.")
 
         Contextual Usage:
@@ -96,7 +95,7 @@ async def discord_send_message(message: str, config: RunnableConfig) -> str:
         return f"❌ Discord 통신 오류: {str(e)}"
 
 
-@tool(parse_docstring=True)
+@tool
 async def discord_get_messages(
     config: RunnableConfig,
     limit: int = 50
@@ -108,7 +107,6 @@ async def discord_get_messages(
         It fetches the latest message history, including author, timestamp, and content.
 
         Args:
-            team_id (int): The unique identifier of the team in the database. Used to look up the Discord channel_id and bot_token. (Example: 15)
             limit (int, optional): The number of messages to retrieve. Defaults to 50. Must be between 1 and 100. (Example: 10)
 
         Contextual Usage:

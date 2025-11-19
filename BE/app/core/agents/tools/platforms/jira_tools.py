@@ -50,7 +50,7 @@ async def get_jira_client(team_id: int, user_id: str, db: AsyncSession) -> JIRA:
                             detail=f"Jira 클라이언트 연결 실패: {str(e)}")
 
 
-@tool(parse_docstring=True)
+@tool
 async def jira_list_projects(config: RunnableConfig) -> str:
     """
     Lists all projects available to the user in Jira.
@@ -87,7 +87,7 @@ async def jira_list_projects(config: RunnableConfig) -> str:
         except Exception as e:
             return f"❌ 프로젝트 목록 조회 실패: {str(e)}"
 
-@tool(parse_docstring=True)
+@tool
 async def jira_get_issue_details(
     config: RunnableConfig,
     issue_key: str
@@ -154,7 +154,7 @@ async def jira_get_issue_details(
         except Exception as e:
             return f"❌ 이슈 조회 실패 ({issue_key}): {str(e)}"
 
-@tool(parse_docstring=True)
+@tool
 async def jira_search_issues(
     config: RunnableConfig,
     jql: str,
@@ -201,7 +201,7 @@ async def jira_search_issues(
         except Exception as e:
             return f"❌ JQL 검색 실패: {str(e)}"
 
-@tool(parse_docstring=True)
+@tool
 async def jira_create_issue(
     config: RunnableConfig,
     summary: str,
@@ -310,7 +310,7 @@ async def jira_create_issue(
         except Exception as e:
             return f"❌ 이슈 생성 실패: {str(e)}"
 
-@tool(parse_docstring=True)
+@tool
 async def jira_transition_issue(
     config: RunnableConfig,
     issue_key: str,
@@ -366,7 +366,7 @@ async def jira_transition_issue(
         except Exception as e:
             return f"❌ 상태 변경 중 오류 발생: {str(e)}"
 
-@tool(parse_docstring=True)
+@tool
 async def jira_add_comment(
     config: RunnableConfig,
     issue_key: str,

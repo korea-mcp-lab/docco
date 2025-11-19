@@ -40,7 +40,7 @@ async def load_mattermost_channel(team_id: int) -> dict:
             await db.rollback()
             raise e
 
-@tool(parse_docstring=True)
+@tool
 async def mattermost_read_channel(
     config: RunnableConfig,
     limit: int = 20
@@ -161,7 +161,7 @@ async def mattermost_read_channel(
         return f"❌ Mattermost 채널 읽기 실패: {str(e)}"
 
 
-@tool(parse_docstring=True)
+@tool
 async def mattermost_send_message(
     message: str,
     config: RunnableConfig

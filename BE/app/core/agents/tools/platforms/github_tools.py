@@ -73,7 +73,7 @@ async def get_github_context(team_id: int, db: AsyncSession):
 # 2. Tools
 # ==========================================
 
-@tool(parse_docstring=True)
+@tool
 async def github_list_repos(config: RunnableConfig) -> str:
     """
     Lists repositories accessible by the current token.
@@ -113,7 +113,7 @@ async def github_list_repos(config: RunnableConfig) -> str:
             return f"❌ 레포지토리 목록 조회 실패: {str(e)}"
 
 
-@tool(parse_docstring=True)
+@tool
 async def github_create_issue(
     config: RunnableConfig,
     title: str,
@@ -199,7 +199,7 @@ async def github_create_issue(
             return f"❌ 이슈 생성 실패: {str(e)}"
 
 
-@tool(parse_docstring=True)
+@tool
 async def github_list_issues(
     config: RunnableConfig,
     repo_name: Optional[str] = None,
@@ -282,7 +282,7 @@ async def github_list_issues(
 from langchain_core.runnables import RunnableConfig  # [필수 import]
 
 
-@tool(parse_docstring=True)
+@tool
 async def github_get_issue_details(
     issue_number: int,
     config: RunnableConfig,
@@ -358,7 +358,7 @@ async def github_get_issue_details(
             return f"❌ 이슈 상세 조회 실패: {str(e)}"
 
 
-@tool(parse_docstring=True)
+@tool
 async def github_get_repo_info(
     config: RunnableConfig,
     repo_name: Optional[str] = None
