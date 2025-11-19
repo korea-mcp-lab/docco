@@ -1121,7 +1121,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
       } else if (anticipatedIntent === "react") {
         postBot("🔍 React 프로젝트 구조를 분석하고 있어요...");
       } else if (anticipatedIntent === "plan") {
-        postBot("🧭 Plan 모드를 준비하고 있어요...");
+        // postBot("🧭 Plan 모드를 준비하고 있어요...");
       }
     }
 
@@ -1231,15 +1231,6 @@ function openChatPanel(context: vscode.ExtensionContext): void {
           "필요하면 Plan.md를 수정한 뒤 다시 실행해주세요.",
         ].join("\n")
       );
-    } else {
-      // 성공한 경우: 완료 메시지, 성공률, 변환률, 다음 작업 지시
-      postBot("✅ 완료되었습니다.");
-      postBot(
-        `성공률: ${successRate.toFixed(0)}%, 변환률: ${conversionRate.toFixed(
-          0
-        )}%`
-      );
-      postBot("다음 작업을 지시해주세요.");
     }
 
     vscode.window.showInformationMessage(summary);
@@ -1777,11 +1768,20 @@ function getWebviewHtml(): string {
               text.includes('Spec 초안을 작성했습니다') ||
               text.includes('실행 버튼을 눌러주세요') ||
               text.includes('Plan.md를 수정했습니다')) {
-            // 진행 중 메시지가 있으면 삭제
-            const progressMsg = findProgressMessage(phaseTaskInfo.key);
-            if (progressMsg) {
-              progressMsg.remove();
-            }
+            // Plan/Spec 생성 관련 진행 중 메시지 모두 삭제
+            const progressMessages = log.querySelectorAll('.message.bot.progress');
+            progressMessages.forEach(msg => {
+              const msgText = msg.textContent || '';
+              // "Spec 초안", "Plan 초안", "Spec.md", "Plan.md" 관련 진행 중 메시지 삭제
+              if (msgText.includes('Spec 초안') || 
+                  msgText.includes('Plan 초안') || 
+                  msgText.includes('Spec.md') || 
+                  msgText.includes('Plan.md') ||
+                  msgText.includes('⏳ Spec') ||
+                  msgText.includes('⏳ Plan')) {
+                msg.remove();
+              }
+            });
             // 완료 메시지 표시
             const div = document.createElement('div');
             div.className = 'message ' + role;
@@ -1807,15 +1807,22 @@ function getWebviewHtml(): string {
         
         // Phase/Task 관련 완료 메시지 처리
         const progressMsg = findProgressMessage(phaseTaskInfo.key);
-        
+
         if (progressMsg) {
-          // 진행 중 메시지 완전히 삭제 (교체가 아닌)
+          // 진행 중 메시지 완전히 삭제
           progressMsg.remove();
         }
-        
-        // 완료 메시지는 표시하지 않음 (다음 진행 중 메시지가 오면 자동으로 삭제되므로)
-        // 단, 에러 메시지는 표시
+
+        // 완료 메시지 표시 (진행 중 메시지 삭제 후)
+        // 단, 에러 메시지는 별도로 표시
         if (text.includes('❌') || text.includes('실패') || text.includes('오류')) {
+          const div = document.createElement('div');
+          div.className = 'message ' + role;
+          div.textContent = text;
+          log.appendChild(div);
+          log.scrollTop = log.scrollHeight;
+        } else if (text.includes('✅') && text.includes('Phase') && text.includes('Task') && text.includes('완료')) {
+          // Phase/Task 완료 메시지 표시
           const div = document.createElement('div');
           div.className = 'message ' + role;
           div.textContent = text;

@@ -596,7 +596,7 @@ class GraphRunner:
             ]
         )
         spec_content = self._ensure_text(spec_response)
-        progress.append("📝 Spec.md 초안을 작성했습니다.")
+        # progress.append("📝 Spec.md 초안을 작성했습니다.")
 
         safe_spec = spec_content.replace("{", "{{").replace("}", "}}")
         phase_limit = max(2, min(5, len([line for line in spec_content.splitlines() if line.strip()]) // 12 + 2))
@@ -620,7 +620,7 @@ class GraphRunner:
             ]
         )
         plan_content = self._ensure_text(plan_response)
-        progress.append("🗂 Plan.md 초안을 작성했습니다.")
+        # progress.append("🗂 Plan.md 초안을 작성했습니다.")
 
         self._call_tool("write_project_document", filename="Spec.md", contents=spec_content)
         self._call_tool("write_project_document", filename="Plan.md", contents=plan_content)
@@ -822,7 +822,7 @@ class GraphRunner:
             error_reason = None
             try:
                 output, trace = self._invoke_executor(messages, thread_id, intent="execute_phase")
-                detail = self._safe_strip(output)
+                # detail = self._safe_strip(output)
                 lowered = detail.lower()
                 if not detail:
                     status = "info"
@@ -1042,9 +1042,9 @@ class GraphRunner:
             
             return GraphResult(
                 output=(
-                    "Plan.md를 생성했습니다. 이 작업은 복잡도가 높아 여러 단계로 나누어 진행됩니다.\n\n"
+                    "Plan.md를 생성했습니다.\n"
                     "내용을 확인한 뒤 실행 버튼을 눌러주세요. "
-                    "Plan을 수정하려면 'Plan 수정: ...' 형태로 지침을 알려주세요."
+                    "Plan을 수정하려면 우측상단의 편집 버튼을 통해 변경하세요."
                 ),
                 conversation_id=conversation_id,
                 progress_log=progress,
@@ -1263,7 +1263,7 @@ class GraphRunner:
             ]
         )
         spec_content = self._ensure_text(spec_response)
-        await add_progress("📝 Spec 초안을 작성했습니다.")
+        # await add_progress("📝 Spec 초안을 작성했습니다.")
 
         # 복잡도 평가 - 빠른 휴리스틱 기반 평가 (tool 사용 없음)
         # await add_progress("🔍 Plan 복잡도를 평가합니다...")
@@ -1424,9 +1424,9 @@ class GraphRunner:
             if task_count > max_tasks:
                 await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. Plan 실행 시 조정됩니다.")
         
-        await add_progress("🗂 Plan 초안을 작성했습니다.")
+        # await add_progress("🗂 Plan 초안을 작성했습니다.")
 
-        await add_progress("⏳ Spec.md와 Plan.md를 저장합니다...")
+        # await add_progress("⏳ Spec.md와 Plan.md를 저장합니다...")
         self._call_tool("write_project_document", filename="Spec.md", contents=spec_content)
         self._call_tool("write_project_document", filename="Plan.md", contents=plan_content)
         # await add_progress("💾 Spec.md와 Plan.md를 저장했습니다.")
@@ -1756,7 +1756,7 @@ class GraphRunner:
             if progress_callback:
                 await progress_callback(msg)
         
-        await add_progress("▶️ Plan 실행을 시작합니다.")
+        # await add_progress("▶️ Plan 실행을 시작합니다.")
         
         all_results: List[Dict[str, str]] = []
         trace_id: Optional[str] = None
@@ -1770,7 +1770,7 @@ class GraphRunner:
                 # 번호를 찾을 수 없는 경우 enumerate 사용
                 phase_index = list(plan_structure.keys()).index(phase) + 1
             
-            await add_progress(f"📑 Phase {phase_index}: {phase} 실행을 시작합니다.")
+            # await add_progress(f"📑 Phase {phase_index}: {phase} 실행을 시작합니다.")
             phase_results, phase_trace, phase_logs = await self._execute_plan_phase(
                 conversation_id, phase, tasks, phase_index=phase_index, progress_callback=progress_callback
             )
@@ -1791,8 +1791,8 @@ class GraphRunner:
 
         summary_lines = [
             "✅ 완료되었습니다.",
-            f"총 Task: {total_count}, 성공: {success_count}, 실패: {fail_count}, 정보: {info_count}",
-            f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%",
+            f"총 Task: {total_count}, 성공: {success_count}, 실패: {fail_count}",
+            # f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%",
             "자세한 진행 상황은 docs/Progress.md에서 확인할 수 있습니다.",
         ]
 
@@ -2040,9 +2040,9 @@ class GraphRunner:
             trace_id = trace or trace_id
             icon = "✅" if status == "success" else "⚠️" if status == "info" else "❌"
             status_text = "완료" if status == "success" else "정보" if status == "info" else "실패"
-            display_line = f"{icon} Phase {phase_index} — Task {index}/{total_tasks} {status_text}: {task}"
-            if stored_detail:
-                display_line = f"{display_line} — {stored_detail}"
+            display_line = f"{icon} Phase {phase_index} — Task {index}/{total_tasks} {status_text}"
+            # if stored_detail:
+            #     display_line = f"{display_line} — {stored_detail}"
             await add_progress(display_line)
 
         # await add_progress("⏳ Plan.md 체크박스를 갱신합니다...")
@@ -2110,10 +2110,9 @@ class GraphRunner:
                     # 실패 이유에서 재시도 부분을 별도 줄로 분리
                     error_lines = error_reason.split("\n")
                     main_reason = error_lines[0].strip() if error_lines else error_reason
-                    lines.append(f"  - ❌ 실패 이유: {main_reason}")
+                    # lines.append(f"  - ❌ 실패 이유: {main_reason}")
                     lines.append(f"  - 재시도: 성공 완료")
-                else:
-                    lines.append(f"  - ❌ 실패 이유: {error_reason}")
+
             elif detail:
                 lines.append(f"  - {detail}")
         if note:
