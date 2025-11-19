@@ -1,18 +1,16 @@
 """
 Discord Tools - Discord Webhook 및 Bot API를 활용한 메시지 전송 및 조회
 """
-from langchain_core.tools import tool
-import requests
+import httpx
 
 from app.crud import crud_token
 from app.db.session import get_db_session
 from app.models import TokenSource
 from app.core.config import Settings
-import os 
 
-DISCORD_WEBHOOK_URL=os.getenv("DISCORD_WEBHOOK_URL")
-DISCORD_CHANNEL_ID=os.getenv("DISCORD_CHANNEL_ID")
-DISCORD_BOT_TOKEN=os.getenv("DISCORD_BOT_TOKEN")
+from app.utils.encryption import decrypt_value
+from langchain_core.tools import tool
+import requests
 
 async def load_discord_webhook(team_id: int) -> dict:
     """
@@ -30,55 +28,94 @@ async def load_discord_webhook(team_id: int) -> dict:
             return {}
 
         return {
-            "webhook_url": token_obj.webhook_url,
-            "channel_id": token_obj.channel_id,
+            "webhook_url": decrypt_value(token_obj.webhook_url),
+            "channel_id": decrypt_value(token_obj.channel_id),
             "bot_token": Settings.DISCORD_BOT_TOKEN
         }
 
-from langchain_core.tools import tool
-import requests
-import os
+@tool(parse_docstring=True)
+async def discord_send_message(team_id: int, message: str) -> str:
+    """
+        Sends a text message to a specific team's Discord channel using a Webhook.
 
-DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/1433468237244403803/mLeh8J6w3CEdBMUqPIZ3L21vopT1oTCnmWC4bRBRldLtOIig7qNKO3_VAfGjqcDrz0Rw"
+        This tool retrieves the Webhook URL associated with the `team_id` from the database
+        and sends the provided `message` payload to that URL.
 
-@tool
-def discord_send_message(team_id: int, message: str) -> str:
-    """Discord Webhook으로 메시지를 전송합니다."""
+        Args:
+            team_id (int): The unique identifier of the team in the database. Used to look up the Webhook URL configuration. (Example: 15)
+            message (str): The text content to be sent to the Discord channel. Discord supports Markdown formatting (e.g., **bold**, `code`, > quote). Keep the message concise if possible. (Example: "Hello! The deployment has finished successfully.")
 
-    if not DISCORD_WEBHOOK_URL:
-        return "❌ DISCORD_WEBHOOK_URL이 없습니다."
+        Contextual Usage:
+            Use this tool ONLY when the user explicitly requests to send a message, notification, or alert to Discord.
+            Do NOT use this tool to read or retrieve messages.
+            If the user asks to "reply" to a previous message, use this tool with the reply content.
+
+        Returns:
+            str: A status message indicating success or failure.
+            Success: "✅ Discord 전송 성공: {message}"
+            Failure (Missing Config): "❌ Team ID {id}에 대한 Discord Webhook URL이 설정되지 않았습니다."
+            Failure (Network/API): "❌ Discord 전송 실패 {status_code}: {error_message}"
+        """
+    # 1. DB에서 웹훅 URL 및 설정 로드
+    try:
+        config = await load_discord_webhook(team_id)
+    except Exception as e:
+        return f"❌ 설정 로드 중 오류 발생: {str(e)}"
+
+    # 2. 웹훅 URL 확인
+    webhook_url = config.get("webhook_url")
+
+    if not webhook_url:
+        return f"❌ Team ID {team_id}에 대한 Discord Webhook URL이 설정되지 않았습니다."
+
+    # 3. 메시지 전송 (비동기)
+    payload = {"content": message}
 
     try:
-        response = requests.post(DISCORD_WEBHOOK_URL, json={"content": message})
-        if response.status_code in (200, 204):
-            return f"✅ Discord 전송 성공: {message}"
-        return f"❌ Discord 전송 실패 {response.status_code}: {response.text}"
+        async with httpx.AsyncClient() as client:
+            response = await client.post(webhook_url, json=payload)
+
+            if response.status_code in (200, 204):
+                return f"✅ Discord 전송 성공: {message}"
+            else:
+                return f"❌ Discord 전송 실패 {response.status_code}: {response.text}"
+
     except Exception as e:
-        return f"❌ Discord 오류: {e}"
+        return f"❌ Discord 통신 오류: {str(e)}"
 
 
-@tool
+@tool(parse_docstring=True)
 async def discord_get_messages(
     team_id: int,
     limit: int = 50,
 ) -> str:
-    """Discord 채널의 최근 메시지를 조회합니다.
-
-    Args:
-        team_id: 팀의 ID
-        channel_id: 메시지를 조회할 채널 ID. DB에 저장된 channel_id를 사용하려면 생략 가능
-        limit: 가져올 메시지 수 (기본값: 50, 최대: 100)
-        bot_token: Discord Bot Token. DB에 저장된 bot_token을 사용하려면 생략 가능
-
-    Returns:
-        조회된 메시지 목록
     """
+        Retrieves recent messages from a specific team's Discord channel.
+
+        This tool connects to the Discord API using the credentials stored for the given team_id.
+        It fetches the latest message history, including author, timestamp, and content.
+
+        Args:
+            team_id (int): The unique identifier of the team in the database. Used to look up the Discord channel_id and bot_token. (Example: 15)
+            limit (int, optional): The number of messages to retrieve. Defaults to 50. Must be between 1 and 100. (Example: 10)
+
+        Contextual Usage:
+            Use this tool when the user asks for a summary of recent chats (e.g., "What are they talking about?", "Summarize the last 10 messages").
+            Use this tool to get context before performing an action like summarization or sentiment analysis.
+            Do NOT use this tool to send messages (use discord_send_message instead).
+            Precondition: The team must have a valid Discord channel_id and bot_token stored in the database.
+
+        Returns:
+            str: A formatted string containing the list of messages or an error description.
+            Success Response Format: "📬 Recent {count} messages (Channel: {channel_id}): • [UserA] (2024-01-01): Hello world..."
+            Error Handling: Returns specific error messages starting with ❌ if configuration is missing, permission is denied (403), channel not found (404), or token is invalid (401).
+        """
     try:
         # DB에서 팀의 Discord 정보 로드
-        tokens = await load_discord_webhook(team_id)
+        config = await load_discord_webhook(team_id)
 
-        channel_id = tokens.get("channel_id")
-        bot_token = tokens.get("bot_token")
+        channel_id = config.get("channel_id")
+        bot_token = config.get("bot_token")
 
         if not channel_id:
             return "❌ Discord 채널 ID가 없습니다. DB에 저장된 channel_id를 확인하세요."
