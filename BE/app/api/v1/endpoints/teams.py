@@ -16,6 +16,7 @@ from app.schemas.teams import (
   TokenResponse,
   TeamMember
 )
+from app.utils.parsing import extract_github_repo_path
 
 router = APIRouter()
 TAGS = ["Teams"]
@@ -506,41 +507,61 @@ async def save_token(
   - `mattermost`
   - `jira`
   """
-  # 팀 조회
+  # 1. 팀 조회 및 권한 확인 (기존과 동일)
   db_team = await crud_team.get_team_by_id(db, team_id)
   if not db_team:
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="팀을 찾을 수 없습니다."
-    )
+    raise HTTPException(status_code=404, detail="팀을 찾을 수 없습니다.")
 
-  # 사용자가 해당 팀에 속해있는지 확인
   user_id = current_user.id
   is_member = await crud_team.is_user_in_team(db, user_id, team_id)
   if not is_member:
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 저장할 권한이 없습니다."
-    )
+    raise HTTPException(status_code=403,
+                        detail=f"해당 팀의 {SOURCE_NAMES[source]} 토큰을 저장할 권한이 없습니다.")
 
-  # JIRA일 경우 email과 project_name 필수 확인
-  if source == TokenSource.JIRA and (
-      not current_user.email or project_name is None):
-    raise HTTPException(
-        status_code=400,
-        detail="Jira 토큰 저장 시 email과 project_name을 모두 제공해야 합니다."
-    )
+  # =========================================================
+  # [수정됨] 소스별 유효성 검사 및 데이터 전처리
+  # =========================================================
 
+  # 2-1. JIRA: 이메일, URL(project_name) 필수
+  if source == TokenSource.JIRA:
+    if not current_user.email or project_name is None:
+      raise HTTPException(
+          status_code=400,
+          detail="Jira 토큰 저장 시 email과 Jira Server URL(project_name)을 모두 제공해야 합니다."
+      )
+
+  # 2-2. GitHub: 레포지토리 URL(project_name) 처리
+  if source == TokenSource.GITHUB:
+    # 토큰이 새로 들어오는 경우, 레포지토리 URL도 확인 권장
+    if project_name:
+      try:
+        # 파싱하여 'owner/repo' 형태로 변환
+        clean_repo = extract_github_repo_path(project_name)
+
+        # 간단한 검증: '/'가 포함되어 있어야 owner/repo 구조임
+        if "/" not in clean_repo:
+          raise ValueError("잘못된 레포지토리 형식")
+
+        # 변환된 값을 project_name 변수에 덮어씌움 -> DB에 이 형태로 저장됨
+        project_name = clean_repo
+
+      except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="올바른 GitHub Repository URL 형식이 아닙니다. (예: https://github.com/owner/repo)"
+        )
+
+  # 3. 기존 토큰 조회
   existing_token = await crud_token.get_token_by_team_and_source(db, team_id,
                                                                  source)
 
-  # create_or_update_token 호출 시 null로 들어갈 필드 처리
+  # 4. 저장/업데이트 (파싱된 project_name이 들어감)
   token = await crud_token.create_or_update_token(
       db,
       team_id,
       source,
       api_token=api_token,
-      project_name=project_name,
+      project_name=project_name,  # GitHub인 경우 'SoTaeHo/JavaAlgorhitm'으로 들어감
       channel_id=channel_id,
       webhook_url=webhook_url
   )

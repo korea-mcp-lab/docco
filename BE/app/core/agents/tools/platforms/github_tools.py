@@ -1,104 +1,288 @@
-"""
-GitHub Tools - GitHub API를 활용한 이슈 및 PR 관리
-"""
 from typing import Optional
-from github import Github, GithubException
+from urllib.parse import urlparse
+from github import Github, GithubException, Auth
 from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import crud_token
 from app.db.session import get_db_session
 from app.models.tokens import TokenSource
+from app.utils.encryption import decrypt_value
 
-async def get_github_client(team_id: int, db: AsyncSession) -> Github:
+# ==========================================
+# 1. Helper Functions
+# ==========================================
+
+def parse_repo_input(input_str: Optional[str]) -> Optional[str]:
     """
-    DB에서 해당 팀의 GitHub 토큰 조회 후 Github 클라이언트 반환
+    입력값(URL 또는 문자열)에서 'owner/repo'만 추출합니다.
+    """
+    if not input_str:
+        return None
+
+    # URL인 경우 파싱
+    if "github.com" in input_str:
+        parsed = urlparse(input_str)
+        path = parsed.path.strip("/")
+        if path.endswith(".git"):
+            path = path[:-4]
+        return path
+
+    return input_str.strip()
+
+async def get_github_context(team_id: int, db: AsyncSession):
+    """
+    GitHub 클라이언트와 팀의 기본 레포지토리 이름을 함께 반환합니다.
+    Returns: (client, default_repo_name)
     """
     token_record = await crud_token.get_token_by_team_and_source(
         db=db, team_id=team_id, source=TokenSource.GITHUB
     )
-    if not token_record:
-        raise ValueError("해당 팀에 GitHub 토큰이 없습니다.")
 
-    return Github(token_record.api_token)
+    if not token_record or not token_record.api_token:
+        raise ValueError(f"❌ 팀(ID: {team_id})에 GitHub 연동 토큰이 설정되지 않았습니다.")
+
+    # 토큰 복호화 및 클라이언트 생성
+    api_token = decrypt_value(token_record.api_token)
+    auth = Auth.Token(api_token)
+    client = Github(auth=auth)
+
+    # 기본 레포지토리 이름 복호화 (project_name 컬럼 사용)
+    default_repo = decrypt_value(token_record.project_name) if token_record.project_name else None
+
+    return client, default_repo
 
 
-@tool
-async def github_create_issue(team_id: int, repo: str, title: str, body: Optional[str] = None, labels: Optional[str] = None) -> str:
-    """GitHub 레포지토리에 이슈를 생성합니다."""
-    try:
-        async with get_db_session() as db:
-            client = await get_github_client(team_id, db)
-            repo = client.get_repo(repo)
+# ==========================================
+# 2. Tools
+# ==========================================
 
-            label_list = [label.strip() for label in labels.split(",")] if labels else []
+@tool(parse_docstring=True)
+async def github_list_repos(team_id: int) -> str:
+    """
+    Lists repositories accessible by the current token.
+
+    Use this tool if the default repository is not what the user wants, or to find the correct 'owner/repo' name.
+
+    Args:
+        team_id (int): The team ID.
+
+    Returns:
+        str: List of repositories.
+    """
+    async with get_db_session() as db:
+        try:
+            client, _ = await get_github_context(team_id, db)
+            user = client.get_user()
+            repos = user.get_repos(sort="updated", direction="desc")
+
+            result = f"📦 **Repositories for {user.login} (Top 10 updated):**\n"
+            for i, repo in enumerate(repos):
+                if i >= 10: break
+                result += f"• **{repo.full_name}** ({'🔒 Private' if repo.private else '🌍 Public'})\n"
+
+            return result
+        except Exception as e:
+            return f"❌ 레포지토리 목록 조회 실패: {str(e)}"
+
+
+@tool(parse_docstring=True)
+async def github_create_issue(
+    team_id: int,
+    title: str,
+    body: Optional[str] = None,
+    repo_name: Optional[str] = None,
+    labels: Optional[str] = None
+) -> str:
+    """
+    Creates a new issue in a GitHub repository.
+
+    Args:
+        team_id (int): The team ID.
+        title (str): The title of the issue.
+        body (str, optional): The detailed description.
+        repo_name (str, optional): Repository name ("owner/repo") or URL.
+                                   If not provided, uses the team's default repository from DB.
+        labels (str, optional): Comma-separated labels (e.g., "bug, help wanted").
+
+    Returns:
+        str: Success message with URL.
+    """
+    async with get_db_session() as db:
+        try:
+            client, default_repo = await get_github_context(team_id, db)
+
+            # 1. 레포지토리 결정 (입력값 우선 -> 없으면 DB 기본값)
+            target_repo_str = parse_repo_input(repo_name) or default_repo
+
+            if not target_repo_str:
+                return "❌ 레포지토리가 지정되지 않았고, 기본 설정도 없습니다. `github_list_repos`로 목록을 확인하세요."
+
+            repo = client.get_repo(target_repo_str)
+
+            # 2. 라벨 처리
+            label_list = [l.strip() for l in labels.split(",")] if labels else []
+
+            # 3. 이슈 생성
             issue = repo.create_issue(title=title, body=body, labels=label_list)
 
-            return f"✅ 이슈가 생성되었습니다: {issue.html_url}"
+            return (
+                f"✅ **Issue Created Successfully!**\n"
+                f"• Repository: {target_repo_str}\n"
+                f"• Issue: #{issue.number} {issue.title}\n"
+                f"• URL: {issue.html_url}"
+            )
 
-    except GithubException as e:
-        return f"❌ GitHub API 오류: {e.data.get('message', str(e))}"
+        except GithubException as e:
+            return f"❌ GitHub API 오류: {e.data.get('message', str(e))}"
+        except Exception as e:
+            return f"❌ 이슈 생성 실패: {str(e)}"
 
-    except Exception as e:
-        return f"❌ 이슈 생성 실패: {str(e)}"
 
+@tool(parse_docstring=True)
+async def github_list_issues(
+    team_id: int,
+    repo_name: Optional[str] = None,
+    state: str = "open",
+    labels: Optional[str] = None,
+    limit: int = 10
+) -> str:
+    """
+    Lists issues in a GitHub repository.
 
-@tool
-async def github_list_issues(team_id: int, repo: str, state: str = "open", labels: Optional[str] = None) -> str:
-    """GitHub 레포지토리의 이슈 목록을 조회합니다."""
-    try:
-        async with get_db_session() as db:
-            client = await get_github_client(team_id, db)
-            repo = client.get_repo(repo)
+    Args:
+        team_id (int): The team ID.
+        repo_name (str, optional): Repository name ("owner/repo"). If None, uses default.
+        state (str, optional): Issue state - "open", "closed", or "all" (Default: "open").
+        labels (str, optional): Filter by labels (comma-separated).
+        limit (int): Max results (Default: 10).
 
-            label_list = [label.strip() for label in labels.split(",")] if labels else []
+    Returns:
+        str: List of issues.
+    """
+    async with get_db_session() as db:
+        try:
+            client, default_repo = await get_github_context(team_id, db)
+
+            target_repo_str = parse_repo_input(repo_name) or default_repo
+            if not target_repo_str:
+                return "❌ 레포지토리가 지정되지 않았습니다."
+
+            repo = client.get_repo(target_repo_str)
+
+            label_list = [l.strip() for l in labels.split(",")] if labels else []
+
+            # PyGithub get_issues
             issues = repo.get_issues(state=state, labels=label_list)
 
             if issues.totalCount == 0:
-                return "🔍 조회된 이슈가 없습니다."
+                return f"🔍 '{target_repo_str}'에 조회된 이슈가 없습니다."
 
-            issue_list = [
-                f"#{issue.number} - {issue.title} ({issue.state})"
-                for issue in issues[:30]
-            ]
+            result = f"📋 **{target_repo_str} - Issues ({state})**:\n\n"
 
-            result = f"📋 {repo.full_name} - 이슈 목록 (상태: {state})\n\n" + "\n".join(issue_list)
-
-            if issues.totalCount > 30:
-                result += f"\n\n... 외 {issues.totalCount - 30}개 이슈"
+            count = 0
+            for issue in issues:
+                if count >= limit:
+                    break
+                result += f"• [#{issue.number}] {issue.title} ({issue.state})\n"
+                count += 1
 
             return result
 
-    except GithubException as e:
-        return f"❌ GitHub API 오류: {e.data.get('message', str(e))}"
+        except GithubException as e:
+            return f"❌ GitHub API 오류: {e.data.get('message', str(e))}"
+        except Exception as e:
+            return f"❌ 이슈 목록 조회 실패: {str(e)}"
 
-    except Exception as e:
-        return f"❌ 이슈 목록 조회 실패: {str(e)}"
+
+@tool(parse_docstring=True)
+async def github_get_issue_details(
+    team_id: int,
+    issue_number: int,
+    repo_name: Optional[str] = None
+) -> str:
+    """
+    Retrieves full details of a specific issue, including body and comments.
+
+    Args:
+        team_id (int): The team ID.
+        issue_number (int): The issue number (e.g., 42).
+        repo_name (str, optional): Repository name. If None, uses default.
+
+    Returns:
+        str: Detailed issue info.
+    """
+    async with get_db_session() as db:
+        try:
+            client, default_repo = await get_github_context(team_id, db)
+
+            target_repo_str = parse_repo_input(repo_name) or default_repo
+            if not target_repo_str:
+                return "❌ 레포지토리가 지정되지 않았습니다."
+
+            repo = client.get_repo(target_repo_str)
+            issue = repo.get_issue(number=issue_number)
+
+            result = (
+                f"📄 **GitHub Issue #{issue.number}**\n"
+                f"• **Title**: {issue.title}\n"
+                f"• **Repo**: {target_repo_str}\n"
+                f"• **State**: {issue.state}\n"
+                f"• **Author**: {issue.user.login}\n"
+                f"• **URL**: {issue.html_url}\n\n"
+                f"📝 **Body**:\n{issue.body[:1000] if issue.body else '(No description)'}...\n"
+            )
+
+            comments = issue.get_comments()
+            if comments.totalCount > 0:
+                result += f"\n💬 **Recent Comments (Last 5):**\n"
+                # PyGithub PaginatedList는 인덱싱 지원이 제한적이므로 뒤에서부터 가져옴
+                recent_comments = list(comments.reversed[:5])
+                for c in reversed(recent_comments):
+                    result += f"- [**{c.user.login}**]: {c.body[:200]}\n"
+            else:
+                result += "\n💬 **Comments**: None\n"
+
+            return result
+
+        except Exception as e:
+            return f"❌ 이슈 상세 조회 실패: {str(e)}"
 
 
-@tool
-async def github_get_repo_info(team_id: int, repo: str) -> str:
-    """GitHub 레포지토리 정보를 조회합니다."""
-    try:
-        async with get_db_session() as db:
-            client = await get_github_client(team_id, db)
-            repo = client.get_repo(repo)
+@tool(parse_docstring=True)
+async def github_get_repo_info(
+    team_id: int,
+    repo_name: Optional[str] = None
+) -> str:
+    """
+    Retrieves detailed information about a specific GitHub repository, such as stars, forks, and description.
 
-            info = f"""📦 GitHub 레포지토리: {repo.full_name}
+    Args:
+        team_id (int): The unique identifier of the team. Used to look up the GitHub token. (e.g., 15)
+        repo_name (str, optional): The specific repository to query. Accepts 'owner/repo' format or a full GitHub URL. If omitted, the tool uses the team's default repository from the database.
 
-📝 설명: {repo.description or 'N/A'}
-⭐ Stars: {repo.stargazers_count:,}
-🍴 Forks: {repo.forks_count:,}
-👁️ Watchers: {repo.watchers_count:,}
-📂 언어: {repo.language or 'N/A'}
-📅 생성일: {repo.created_at.strftime('%Y-%m-%d')}
-🔄 마지막 업데이트: {repo.updated_at.strftime('%Y-%m-%d')}
-🔗 URL: {repo.html_url}
+    Returns:
+        str: A formatted summary of the repository including name, description, star count, fork count, and language.
+    """
+    async with get_db_session() as db:
+        try:
+            client, default_repo = await get_github_context(team_id, db)
+
+            target_repo_str = parse_repo_input(repo_name) or default_repo
+            if not target_repo_str:
+                return "❌ 레포지토리가 지정되지 않았습니다."
+
+            repo = client.get_repo(target_repo_str)
+
+            info = f"""📦 **GitHub Repository Info**
+• Name: {repo.full_name}
+• Desc: {repo.description or 'N/A'}
+• ⭐ Stars: {repo.stargazers_count:,}
+• 🍴 Forks: {repo.forks_count:,}
+• 📂 Language: {repo.language or 'N/A'}
+• 🔗 URL: {repo.html_url}
 """
             return info
 
-    except GithubException as e:
-        return f"❌ GitHub API 오류: {e.data.get('message', str(e))}"
-
-    except Exception as e:
-        return f"❌ GitHub 레포지토리 정보 조회 실패: {str(e)}"
+        except Exception as e:
+            return f"❌ 레포지토리 정보 조회 실패: {str(e)}"
