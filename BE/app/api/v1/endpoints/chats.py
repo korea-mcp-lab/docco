@@ -2,7 +2,6 @@ from app.models.tokens import TokenSource
 from typing import Dict
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
-from langchain_core.messages import HumanMessage
 from typing import List
 from app.core.auth import get_current_user
 from app.db.session import get_db_session
@@ -182,7 +181,7 @@ async def invoke_supervisor_agent(
         agent_config = AgentConfig(
             messages=[HumanMessage(content=request.message)],
             thread_id=1,
-            user_id=current_user.id,
+            user_id=current_user.user_id,
             team_id=request.team_id,
             api_tokens={}
         )
