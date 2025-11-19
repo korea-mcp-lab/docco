@@ -151,12 +151,23 @@ export const updateTeam = async (teamId: number, data: UpdateTeamRequest): Promi
 };
 
 // 외부 서비스 토큰 타입
-export type TokenSource = 'notion' | 'github' | 'mattermost';
+export type TokenSource = 'notion' | 'github' | 'mattermost' | 'jira' | 'discord';
 
 // 토큰 조회 응답 인터페이스
 export interface TokenResponse {
   has_token: boolean;
-  api_token: string | null;
+  api_token?: string | null;
+  project_name?: string | null;
+  channel_id?: string | null;
+  webhook_url?: string | null;
+}
+
+// 토큰 저장/업데이트 요청 인터페이스
+export interface SaveTokenRequest {
+  api_token?: string;
+  project_name?: string;
+  channel_id?: string;
+  webhook_url?: string;
 }
 
 // 토큰 저장/업데이트 응답 인터페이스
@@ -182,12 +193,12 @@ export const getTeamToken = async (teamId: number, source: TokenSource): Promise
 export const saveTeamToken = async (
   teamId: number,
   source: TokenSource,
-  apiToken: string
+  data: SaveTokenRequest
 ): Promise<SaveTokenResponse> => {
   try {
     const response = await apiClient.post<{ status: string; data: SaveTokenResponse }>(
       `/api/v1/teams/${teamId}/tokens/${source}`,
-      { api_token: apiToken }
+      data
     );
     return response.data.data;
   } catch (error) {

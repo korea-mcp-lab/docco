@@ -92,27 +92,28 @@ export default function TeamSettingsPage() {
       if (!teamId) return;
 
       try {
-        const sources: TokenSource[] = ['notion', 'github', 'mattermost'];
+        const sources: TokenSource[] = ['notion', 'github', 'jira', 'mattermost', 'discord'];
         const tokenPromises = sources.map(source => 
-          getTeamToken(Number(teamId), source).catch(() => ({ has_token: false, api_token: null }))
+          getTeamToken(Number(teamId), source).catch(() => ({ 
+            has_token: false, 
+            api_token: null,
+            project_name: null,
+            channel_id: null,
+            webhook_url: null
+          }))
         );
         
         const tokens = await Promise.all(tokenPromises);
         
-        setIntegrations({
-          notion: {
-            connected: tokens[0].has_token,
-            token: tokens[0].api_token ? tokens[0].api_token.substring(0, 10) + '••••••••••••••••' : '',
-          },
-          github: {
-            connected: tokens[1].has_token,
-            token: tokens[1].api_token ? tokens[1].api_token.substring(0, 10) + '••••••••••••••••' : '',
-          },
-          mattermost: {
-            connected: tokens[2].has_token,
-            token: tokens[2].api_token ? tokens[2].api_token.substring(0, 10) + '••••••••••••••••' : '',
-          }
+        const newIntegrations: any = {};
+        sources.forEach((source, index) => {
+          newIntegrations[source] = {
+            connected: tokens[index].has_token,
+            data: tokens[index]
+          };
         });
+        
+        setIntegrations(newIntegrations);
       } catch (err) {
         console.error('토큰 조회 실패:', err);
       }
@@ -151,28 +152,20 @@ export default function TeamSettingsPage() {
   };
 
   // 외부 서비스 통합 상태
-  const [integrations, setIntegrations] = useState({
-    notion: {
-      connected: false,
-      token: '',
-    },
-    github: {
-      connected: false,
-      token: '',
-    },
-    mattermost: {
-      connected: false,
-      token: '',
-    }
+  const [integrations, setIntegrations] = useState<Record<string, {
+    connected: boolean;
+    data?: any;
+  }>>({
+    notion: { connected: false },
+    github: { connected: false },
+    jira: { connected: false },
+    mattermost: { connected: false },
+    discord: { connected: false }
   });
 
   // 외부 서비스 토큰 입력 상태
   const [connectingService, setConnectingService] = useState<string | null>(null);
-  const [tokenInputs, setTokenInputs] = useState({
-    notion: '',
-    github: '',
-    mattermost: ''
-  });
+  const [tokenInputs, setTokenInputs] = useState<Record<string, Record<string, string>>>({});
 
   // 팀 정보 입력 핸들러
   const handleTeamInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -188,10 +181,13 @@ export default function TeamSettingsPage() {
   };
 
   // 토큰 입력 핸들러
-  const handleTokenInputChange = (service: string, value: string) => {
+  const handleTokenInputChange = (service: string, field: string, value: string) => {
     setTokenInputs({
       ...tokenInputs,
-      [service]: value
+      [service]: {
+        ...(tokenInputs[service] || {}),
+        [field]: value
+      }
     });
   };
 
@@ -199,26 +195,43 @@ export default function TeamSettingsPage() {
   const handleTokenSubmit = async (service: string) => {
     if (!teamId) return;
     
-    const token = tokenInputs[service as keyof typeof tokenInputs];
-    if (!token.trim()) {
-      alert('토큰을 입력해주세요.');
+    const serviceInfo = getServiceInfo(service);
+    const inputs = tokenInputs[service] || {};
+    
+    // 필수 필드 검증
+    const missingFields = serviceInfo.fields
+      .filter(field => field.required && !inputs[field.name]?.trim())
+      .map(field => field.label);
+    
+    if (missingFields.length > 0) {
+      alert(`다음 항목을 입력해주세요: ${missingFields.join(', ')}`);
       return;
     }
 
     try {
-      await saveTeamToken(Number(teamId), service as TokenSource, token);
+      // source에 따라 필요한 필드만 추출 (값이 있는 것만)
+      const requestData: any = {};
+      serviceInfo.fields.forEach(field => {
+        const value = inputs[field.name]?.trim();
+        if (value) {
+          requestData[field.name] = value;
+        }
+      });
+
+      await saveTeamToken(Number(teamId), service as TokenSource, requestData);
       
       setIntegrations({
         ...integrations,
         [service]: {
           connected: true,
-          token: token.substring(0, 10) + '••••••••••••••••',
+          data: requestData
         }
       });
       
+      // 입력 필드 초기화
       setTokenInputs({
         ...tokenInputs,
-        [service]: ''
+        [service]: {}
       });
       
       setConnectingService(null);
@@ -231,30 +244,36 @@ export default function TeamSettingsPage() {
 
   // 연결 취소 핸들러
   const handleCancelConnection = () => {
+    if (connectingService) {
+      setTokenInputs({
+        ...tokenInputs,
+        [connectingService]: {}
+      });
+    }
     setConnectingService(null);
-    setTokenInputs({
-      notion: '',
-      github: '',
-      mattermost: ''
-    });
   };
 
-  // 연결 해제 핸들러 (실제로는 빈 토큰으로 업데이트)
+  // 연결 해제 핸들러 (모든 필드를 빈 문자열로 전송)
   const handleIntegrationDisconnect = async (service: string) => {
     if (!teamId) return;
 
-    const confirmed = window.confirm(`${service} 연동을 해제하시겠습니까?`);
+    const serviceInfo = getServiceInfo(service);
+    const confirmed = window.confirm(`${serviceInfo.name} 연동을 해제하시겠습니까?`);
     if (!confirmed) return;
 
     try {
-      // 빈 토큰으로 업데이트하여 연결 해제
-      await saveTeamToken(Number(teamId), service as TokenSource, '');
+      // 모든 필드를 빈 문자열로 설정하여 토큰 삭제
+      const requestData: any = {};
+      serviceInfo.fields.forEach(field => {
+        requestData[field.name] = ' ';
+      });
+
+      await saveTeamToken(Number(teamId), service as TokenSource, requestData);
       
       setIntegrations({
         ...integrations,
         [service]: {
-          connected: false,
-          token: ''
+          connected: false
         }
       });
       
@@ -556,15 +575,22 @@ export default function TeamSettingsPage() {
                     {connectingService === service && (
                       <div className="mt-4 p-4 bg-primary/10 rounded-lg">
                         <h4 className="text-sm font-medium text-primary mb-3">
-                          {serviceInfo.name} API 토큰 입력
+                          {serviceInfo.name} 정보 입력
                         </h4>
                         <div className="space-y-3">
-                          <Input
-                            placeholder={serviceInfo.placeholder}
-                            value={tokenInputs[service as keyof typeof tokenInputs]}
-                            onChange={(e) => handleTokenInputChange(service, e.target.value)}
-                            icon="ri-key-line"
-                          />
+                          {serviceInfo.fields.map((field: any) => (
+                            <div key={field.name}>
+                              <label className="block text-xs font-medium text-gray-700 mb-1">
+                                {field.label} {field.required && <span className="text-red-500">*</span>}
+                              </label>
+                              <Input
+                                placeholder={field.placeholder}
+                                value={tokenInputs[service]?.[field.name] || ''}
+                                onChange={(e) => handleTokenInputChange(service, field.name, e.target.value)}
+                                icon="ri-key-line"
+                              />
+                            </div>
+                          ))}
                           <div className="flex justify-end space-x-2">
                             <Button variant="outline" size="sm" onClick={handleCancelConnection}>
                               취소
