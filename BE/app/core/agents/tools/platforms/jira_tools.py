@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.crud import crud_auth, crud_token
 from app.models.tokens import TokenSource
-from app.db.session import get_db_session
+from app.db.session import AsyncSessionFactory
 from app.utils.encryption import decrypt_value
 
 
@@ -63,7 +63,7 @@ async def jira_list_projects(team_id: int, user_id: str) -> str:
     Returns:
         str: A list of projects with their Keys and Names.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             jira = await get_jira_client(team_id, user_id, db)
             projects = jira.projects()
@@ -95,7 +95,7 @@ async def jira_get_issue_details(team_id: int, user_id: str,
     Returns:
         str: Detailed text including summary, description, status, assignee, and recent comments.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             # user_id 전달
             jira = await get_jira_client(team_id, user_id, db)
@@ -162,7 +162,7 @@ async def jira_search_issues(
     Returns:
         str: A summarized list of found issues.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             # user_id 전달
             jira = await get_jira_client(team_id, user_id, db)
@@ -211,7 +211,7 @@ async def jira_create_issue(
     Returns:
         str: Result message or a list of available projects for clarification.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             jira = await get_jira_client(team_id, user_id, db)
 
@@ -312,7 +312,7 @@ async def jira_transition_issue(
     Returns:
         str: Success or failure message listing available statuses if failed.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             # user_id 전달
             jira = await get_jira_client(team_id, user_id, db)
@@ -359,7 +359,7 @@ async def jira_add_comment(
         issue_key (str): The issue key.
         comment (str): The comment text to add.
     """
-    async with get_db_session() as db:
+    async with AsyncSessionFactory() as db:
         try:
             # user_id 전달
             jira = await get_jira_client(team_id, user_id, db)

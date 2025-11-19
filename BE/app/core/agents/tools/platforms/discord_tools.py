@@ -4,7 +4,7 @@ Discord Tools - Discord Webhook 및 Bot API를 활용한 메시지 전송 및 �
 import httpx
 
 from app.crud import crud_token
-from app.db.session import get_db_session
+from app.db.session import AsyncSessionFactory
 from app.models import TokenSource
 from app.core.config import Settings
 
@@ -17,21 +17,25 @@ async def load_discord_webhook(team_id: int) -> dict:
     Tool 함수에서 공통으로 사용하기 위한 Discord webhook 로더.
     - DB 세션을 인자로 받지 않고 함수 내부에서 생성
     """
-    async with get_db_session() as db:
-        token_obj = await crud_token.get_token_by_team_and_source(
-            db=db,
-            team_id=team_id,
-            source=TokenSource.DISCORD
-        )
+    async with AsyncSessionFactory() as db:
+        try:
+            token_obj = await crud_token.get_token_by_team_and_source(
+                db=db,
+                team_id=team_id,
+                source=TokenSource.DISCORD
+            )
 
-        if not token_obj:
-            return {}
+            if not token_obj:
+                return {}
 
-        return {
-            "webhook_url": decrypt_value(token_obj.webhook_url),
-            "channel_id": decrypt_value(token_obj.channel_id),
-            "bot_token": Settings.DISCORD_BOT_TOKEN
-        }
+            return {
+                "webhook_url": decrypt_value(token_obj.webhook_url),
+                "channel_id": decrypt_value(token_obj.channel_id),
+                "bot_token": Settings.DISCORD_BOT_TOKEN
+            }
+        except Exception as e:
+            # 필요시 로깅 추가
+            raise e
 
 @tool(parse_docstring=True)
 async def discord_send_message(team_id: int, message: str) -> str:
