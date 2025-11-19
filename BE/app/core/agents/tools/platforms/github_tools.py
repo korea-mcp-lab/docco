@@ -1,3 +1,4 @@
+import logging
 from typing import Optional
 from urllib.parse import urlparse
 from github import Github, GithubException, Auth
@@ -9,6 +10,7 @@ from app.db.session import AsyncSessionFactory
 from app.models.tokens import TokenSource
 from app.utils.encryption import decrypt_value
 
+logger = logging.getLogger(__name__)
 # ==========================================
 # 1. Helper Functions
 # ==========================================
@@ -30,16 +32,20 @@ def parse_repo_input(input_str: Optional[str]) -> Optional[str]:
 
     return input_str.strip()
 
+
 async def get_github_context(team_id: int, db: AsyncSession):
     """
     GitHub 클라이언트와 팀의 기본 레포지토리 이름을 함께 반환합니다.
     Returns: (client, default_repo_name)
     """
+    logger.info(f"[GitHub] Context 요청 - Team ID: {team_id}")  # [로그]
+
     token_record = await crud_token.get_token_by_team_and_source(
         db=db, team_id=team_id, source=TokenSource.GITHUB
     )
 
     if not token_record or not token_record.api_token:
+        logger.error(f"[GitHub] 토큰 없음 - Team ID: {team_id}")  # [로그]
         raise ValueError(f"❌ 팀(ID: {team_id})에 GitHub 연동 토큰이 설정되지 않았습니다.")
 
     # 토큰 복호화 및 클라이언트 생성
@@ -47,11 +53,20 @@ async def get_github_context(team_id: int, db: AsyncSession):
     auth = Auth.Token(api_token)
     client = Github(auth=auth)
 
+    # [로그] 현재 토큰이 누구 것인지 확인 (API 호출 발생)
+    try:
+        user = client.get_user()
+        logger.info(f"[GitHub] Authenticated User: {user.login}")
+    except Exception as e:
+        logger.error(f"[GitHub] 사용자 인증 실패: {str(e)}")
+        raise ValueError("GitHub 토큰이 유효하지 않거나 만료되었습니다.")
+
     # 기본 레포지토리 이름 복호화 (project_name 컬럼 사용)
-    default_repo = decrypt_value(token_record.project_name) if token_record.project_name else None
+    default_repo = decrypt_value(
+        token_record.project_name) if token_record.project_name else None
+    logger.info(f"[GitHub] Default Repo from DB: {default_repo}")  # [로그]
 
     return client, default_repo
-
 
 # ==========================================
 # 2. Tools
@@ -109,23 +124,48 @@ async def github_create_issue(
         str: Success message with URL.
     """
     async with AsyncSessionFactory() as db:
-
         try:
+            logger.info(
+                f"[GitHub] Create Issue 요청 - Title: {title}, Repo Input: {repo_name}")  # [로그]
+
             client, default_repo = await get_github_context(team_id, db)
 
             # 1. 레포지토리 결정 (입력값 우선 -> 없으면 DB 기본값)
             target_repo_str = parse_repo_input(repo_name) or default_repo
+            logger.info(f"[GitHub] Target Repo: {target_repo_str}")  # [로그]
 
             if not target_repo_str:
                 return "❌ 레포지토리가 지정되지 않았고, 기본 설정도 없습니다. `github_list_repos`로 목록을 확인하세요."
 
-            repo = client.get_repo(target_repo_str)
+            # 2. 레포지토리 접근 확인 (여기서 404가 자주 발생함)
+            try:
+                repo = client.get_repo(target_repo_str)
+                logger.info(
+                    f"[GitHub] Repo Access OK - {repo.full_name} (Private: {repo.private})")  # [로그]
+            except GithubException as e:
+                if e.status == 404:
+                    user = client.get_user()
+                    error_detail = (
+                        f"❌ [404 Not Found] 레포지토리 '{target_repo_str}'에 접근할 수 없습니다.\n"
+                        f"현재 토큰 사용자: {user.login}\n"
+                        f"가능한 원인:\n"
+                        f"1. 토큰에 'repo' 스코프가 없습니다.\n"
+                        f"2. Organization SSO 승인(Authorize)이 누락되었습니다.\n"
+                        f"3. 사용자가 해당 레포의 멤버가 아닙니다."
+                    )
+                    logger.error(f"[GitHub API Error] {error_detail}")
+                    return error_detail
+                raise e
 
-            # 2. 라벨 처리
-            label_list = [l.strip() for l in labels.split(",")] if labels else []
+            # 3. 라벨 처리
+            label_list = [l.strip() for l in
+                          labels.split(",")] if labels else []
+            if label_list:
+                logger.info(f"[GitHub] Labels: {label_list}")
 
-            # 3. 이슈 생성
+            # 4. 이슈 생성
             issue = repo.create_issue(title=title, body=body, labels=label_list)
+            logger.info(f"[GitHub] Issue Created: {issue.html_url}")  # [로그]
 
             return (
                 f"✅ **Issue Created Successfully!**\n"
@@ -135,8 +175,10 @@ async def github_create_issue(
             )
 
         except GithubException as e:
+            logger.error(f"[GitHub API Error] {e.data}")
             return f"❌ GitHub API 오류: {e.data.get('message', str(e))}"
         except Exception as e:
+            logger.error(f"[GitHub Error] {str(e)}", exc_info=True)
             return f"❌ 이슈 생성 실패: {str(e)}"
 
 
