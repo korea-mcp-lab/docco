@@ -775,6 +775,7 @@ function openChatPanel(context: vscode.ExtensionContext): void {
     }
 
     // output은 taskResults 처리 후에 표시 (서버의 완료 메시지)
+    // output이 있으면 항상 표시 (taskResults와 관계없이)
     const output = result.output?.trim();
     if (output) {
       postBot(output);
@@ -1168,9 +1169,9 @@ function openChatPanel(context: vscode.ExtensionContext): void {
             }
           );
 
-          // 최종 결과 처리 (progressLog는 이미 스트리밍으로 표시되었으므로 제외)
-          const { progressLog, ...resultWithoutProgress } = result;
-          handleServerResult(resultWithoutProgress);
+          // 최종 결과 처리
+          // progressLog는 스트리밍으로 표시되었지만, 완료 메시지가 포함되어 있을 수 있으므로 포함
+          handleServerResult(result);
 
           // 서버에서 fileChanges를 반환하지 않은 경우, 클라이언트에서 파일 변경 감지
           if (!result.fileChanges || result.fileChanges.length === 0) {

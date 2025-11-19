@@ -1285,11 +1285,11 @@ class GraphRunner:
         
         # 복잡도에 따른 Plan 구조 결정
         if is_jquery_conversion:
-            # jQuery 변환 작업은 항상 Phase 1개로 제한
+            # jQuery 변환 작업은 항상 Phase 1개로 제한, Task는 정확히 3개
             phase_range = "1개"
-            task_range = "1~3개"
+            task_range = "3개"
             phase_instruction = "Phase는 반드시 1개만 사용합니다."
-            task_instruction = "Phase 1에 1~3개의 Task를 포함합니다. 각 Task는 간결하고 읽기 쉽게 작성합니다. Task 설명은 기술적 세부사항을 나열하지 말고 핵심 작업만 명확히 표현합니다."
+            task_instruction = "Phase 1에 정확히 3개의 Task를 포함합니다. 각 Task는 다음과 같은 형식으로 작성합니다:\n  1. display.js 파일에 jQuery 코드가 존재하는 경우, 파일의 모든 jQuery 호출(선택자·이벤트·DOM 조작 등)을 Vanilla JavaScript로 통합 변환합니다 (확인 필요)\n  2. display.js 파일에 jQuery AJAX나 유틸리티 호출이 존재하는 경우, 이를 fetch 및 표준 JavaScript 유틸리티로 대체하는 코드로 변환합니다 (확인 필요)\n  3. display.js 파일에 jQuery 기반 초기화(예: 문서 준비) 및 애니메이션 코드가 존재하는 경우, 이를 DOMContentLoaded 기반 초기화와 표준 CSS/JS 애니메이션으로 대체합니다 (확인 필요)\n각 Task는 간결하고 읽기 쉽게 작성하며, '확인 필요'를 포함합니다."
         elif complexity == "simple":
             phase_range = "1개"
             task_range = "1개"
@@ -1319,7 +1319,7 @@ class GraphRunner:
             - {task_instruction}
             - **⚠️ 중요: 전체 Plan의 총 Task 수는 반드시 3개를 초과하지 않아야 합니다.**
             - 복잡도별 Task 수 제한:
-              * jQuery 변환 작업: Phase 1개, Task 1~3개
+              * jQuery 변환 작업: Phase 1개, Task 정확히 3개
               * simple: 전체 Task 수 1개
               * medium: 전체 Task 수 최대 2개
               * complex: 전체 Task 수 최대 3개
@@ -1331,12 +1331,12 @@ class GraphRunner:
             - 각 Task는 반드시 하나의 `-` 리스트 항목으로만 작성하세요.
             - Task 내부에 "작업 대상 파일:", "목표:", "작업 내용:", "확인 필요:" 같은 하위 항목을 만들지 마세요.
             - Task는 간결하고 읽기 쉽게 작성하세요. 기술적 세부사항을 나열하지 말고 핵심 작업만 명확히 표현합니다.
-            - 예시 (올바른 형식 - 가독성 좋음):
+            - 예시 (올바른 형식 - jQuery 변환 작업):
               ```
               ## Phase 1
-              - display.js 파일의 jQuery 선택자와 이벤트 바인딩을 Vanilla JavaScript로 변환
-              - display.js 파일의 jQuery DOM 조작 코드를 순수 JavaScript로 변환
-              - display.js 파일의 jQuery 애니메이션 및 유틸리티를 브라우저 표준 API로 변환
+              - display.js 파일에 jQuery 코드가 존재하는 경우, 파일의 모든 jQuery 호출(선택자·이벤트·DOM 조작 등)을 Vanilla JavaScript로 통합 변환합니다 (확인 필요)
+              - display.js 파일에 jQuery AJAX나 유틸리티 호출이 존재하는 경우, 이를 fetch 및 표준 JavaScript 유틸리티로 대체하는 코드로 변환합니다 (확인 필요)
+              - display.js 파일에 jQuery 기반 초기화(예: 문서 준비) 및 애니메이션 코드가 존재하는 경우, 이를 DOMContentLoaded 기반 초기화와 표준 CSS/JS 애니메이션으로 대체합니다 (확인 필요)
               ```
             - 예시 (잘못된 형식 - 하위 항목 사용 금지):
               ```
@@ -1395,13 +1395,19 @@ class GraphRunner:
         # Task 수 검증 - 재생성 없이 경고만 표시 (시간 절약)
         import re
         task_count = len(re.findall(r'Task\s+\d+', plan_content))
-        # jQuery 변환 작업은 1~3개 Task 허용
+        # jQuery 변환 작업은 정확히 3개 Task 필요
         if is_jquery_conversion:
             max_tasks = 3
+            min_tasks = 3
         else:
             max_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 3)
+            min_tasks = 1 if complexity == "simple" else (2 if complexity == "medium" else 1)
         
-        if task_count > max_tasks:
+        # jQuery 변환 작업은 정확히 3개여야 함
+        if is_jquery_conversion:
+            if task_count != 3:
+                await add_progress(f"⚠️ jQuery 변환 작업은 정확히 3개의 Task가 필요합니다. 현재 {task_count}개입니다.")
+        elif task_count > max_tasks:
             await add_progress(f"⚠️ Task 수가 {task_count}개로 제한({max_tasks}개)을 초과했습니다. Plan 실행 시 조정됩니다.")
         
         await add_progress("🗂 Plan 초안을 작성했습니다.")
@@ -1833,12 +1839,19 @@ class GraphRunner:
         session.updated_at = datetime.utcnow()
         self._plan_sessions[conversation_id] = session
 
-        # 파일 변경사항 수집 및 diff 생성
-        await add_progress("⏳ 파일 변경사항을 수집합니다...")
+        # Plan 완료 메시지 먼저 표시
+        if fail_count == 0:
+            await add_progress("✅ 완료되었습니다.")
+            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
+            await add_progress("다음 작업을 지시해주세요.")
+        else:
+            await add_progress(f"⚠️ Plan 실행이 완료되었습니다. ({fail_count}개 Task 실패)")
+            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
+
+        # 파일 변경사항 수집 및 diff 생성 (백그라운드로 처리)
         file_changes_list = []
         changes = get_file_changes()
         if changes:
-            await add_progress(f"📁 {len(changes)}개 파일의 변경사항을 발견했습니다.")
             for file_path, (old_content, new_content) in changes.items():
                 # None 값 처리
                 old_content = old_content if old_content is not None else ""
@@ -1849,7 +1862,6 @@ class GraphRunner:
                     continue
                 
                 try:
-                    await add_progress(f"⏳ {file_path}의 diff를 생성합니다...")
                     diff_hunks = generate_diff(old_content, new_content)
                     file_changes_list.append({
                         "file_path": file_path,
@@ -1857,21 +1869,9 @@ class GraphRunner:
                         "new_content": new_content,
                         "diff": diff_hunks,
                     })
-                    await add_progress(f"✅ {file_path}의 diff를 생성했습니다.")
                 except Exception as exc:
                     # diff 생성 실패 시 로그만 남기고 계속 진행
                     await add_progress(f"⚠️ {file_path}의 diff 생성 중 오류: {exc}")
-        else:
-            await add_progress("📁 변경된 파일이 없습니다.")
-
-        # Plan 완료 메시지 추가
-        if fail_count == 0:
-            await add_progress("✅ 완료되었습니다.")
-            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
-            await add_progress("다음 작업을 지시해주세요.")
-        else:
-            await add_progress(f"⚠️ Plan 실행이 완료되었습니다. ({fail_count}개 Task 실패)")
-            await add_progress(f"성공률: {success_rate:.0f}%, 변환률: {conversion_rate:.0f}%")
 
         return GraphResult(
             output="\n".join(summary_lines),
