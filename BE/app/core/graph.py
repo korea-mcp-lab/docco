@@ -29,7 +29,8 @@ class SuperVisor:
     self.db = None
 
     self.llm = ChatOpenAI(
-        model=settings.OPENAI_MODEL,
+        # model=settings.OPENAI_MODEL,
+        model="gpt-5",
         api_key=settings.OPENAI_API_KEY,
         base_url=settings.OPENAI_API_BASE,
         temperature=0,
