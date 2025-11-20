@@ -693,6 +693,9 @@ sync_graph = create_sync_graph()
 @tool
 async def sync_notion_to_database(config: RunnableConfig) -> dict:
     """
+    이 도구는 오직 사용자 요청에 "동기화"라는 표현이 명시적으로 포함된 경우에만 실행해야 합니다.
+    즉, 반드시 사용자 메시지 안에 "동기화", "sync", "노션 동기화", "전체 동기화", "싱크" 중 하나가 포함되어 있어야 합니다.
+
     Notion 워크스페이스의 모든 페이지를 가져와서 분류하고, 
     Technical Writing을 적용한 후 MySQL과 Pinecone에 저장합니다.
     
