@@ -1439,18 +1439,17 @@ function postBotMessage(panel: vscode.WebviewPanel, text: string): void {
 }
 
 function getHelpMessage(): string {
-  return `# 🤖 DocCo LangGraph 모드
+  return `DocCo Agent
 
 - 자연어로 작업을 설명하면 LangGraph 에이전트가 분석하고 실행합니다.
 - 필요 시 파일, 문서, 테스트 실행을 LangGraph가 직접 결정합니다.
 
-## 사용 가능한 명령어
+사용 가능한 명령어
 - \`/plan\` : 새로운 Plan을 생성하고 실행 플로우를 시작합니다.
 - \`/reset\` : 현재 LangGraph 대화 세션 초기화
 - \`/clear\` : 패널의 채팅 로그 및 localStorage 초기화
 - \`/help\` : 이 도움말 표시
-
-그 외 입력은 모두 LangGraph 서버로 전달됩니다.`;
+`;
 }
 
 function getWebviewHtml(): string {
@@ -1510,13 +1509,13 @@ function getWebviewHtml(): string {
       background: #264f78;
       text-align: right;
       margin-left: auto;
-      max-width: 50%;
+      max-width: 70%;
     }
     
     .bot {
       background: #1a1a1a;
       margin-right: auto;
-      max-width: 50%;
+      max-width: 70%;
     }
     
     .bot.progress {
